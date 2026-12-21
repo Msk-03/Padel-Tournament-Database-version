@@ -46,6 +46,19 @@ function titleCaseName(str) {
         .replace(/(^|[\s&\-'(/])(\p{Ll})/gu, (m, a, b) => a + b.toLocaleUpperCase());
 }
 
+// If safe.js did not load (for example it was left out of a deploy), still strip markup from saved
+// text, so the saved tournaments stay visible and safe.
+if (typeof window.cleanRecord !== 'function') {
+    window.cleanText = s => String(s).replace(/[<>]/g, '').replace(/"/g, '\u201D');
+    window.cleanRecord = rec => {
+        if (rec && typeof rec === 'object') Object.keys(rec).forEach(k => {
+            if (typeof rec[k] === 'string') rec[k] = window.cleanText(rec[k]);
+            else window.cleanRecord(rec[k]);
+        });
+        return rec;
+    };
+}
+
 function getSavedTournaments() {
     try {
         const list = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];

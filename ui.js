@@ -2,11 +2,9 @@
    summary tiles, live/archive metrics, online-database dialog, PWA install. Engine lives in app.js. */
 (() => {
   const $ = id => document.getElementById(id);
-  const SCREENS = ['home-screen', 'ranks-screen', 'setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
-  const NAV_OF = { 'home-screen': 'home', 'ranks-screen': 'ranks', 'setup-screen': 'setup', 'tournament-screen': 'live', 'vault-screen': 'vault', 'archive-view-screen': 'vault', 'players-screen': 'players', 'record-screen': 'record' };
+  const SCREENS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
+  const NAV_OF = { 'setup-screen': 'setup', 'tournament-screen': 'live', 'vault-screen': 'vault', 'archive-view-screen': 'vault', 'players-screen': 'players', 'record-screen': 'record' };
   const TITLES = {
-    'home-screen': ['Home', ''],
-    'ranks-screen': ['Rankings', ''],
     'setup-screen': ['New tournament', 'Choose a format, courts and players'],
     'tournament-screen': ['Live tournament', 'Enter scores court by court, then submit the round'],
     'vault-screen': ['Tournaments', 'Resume, review or delete saved tournaments'],
@@ -18,7 +16,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let lastScreen = null;
 
-  const current = () => SCREENS.find(id => !$(id).classList.contains('hidden')) || 'home-screen';
+  const current = () => SCREENS.find(id => !$(id).classList.contains('hidden')) || 'setup-screen';
   const hasLive = () => typeof participants !== 'undefined' && participants.length > 0;
   const saved = () => { try { return getSavedTournaments(); } catch (e) { return []; } };
   function showScreen(id) { SCREENS.forEach(s => $(s).classList.toggle('hidden', s !== id)); }
@@ -104,11 +102,10 @@
     const cur = current(), nav = NAV_OF[cur], live = hasLive() && !isTournamentFinished;
     // Matches come first: the summary cards show only on the home and archive pages.
     $('summary').hidden = cur !== 'setup-screen' && cur !== 'vault-screen';
-    document.body.dataset.screen = cur.replace('-screen', '');
-    const tab = { home: 'home', live: 'matches', vault: 'matches', ranks: 'ranks', players: 'players' }[nav];
-    document.querySelectorAll('.tabbar button[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === tab));
-    const topOf = { setup: 'tournaments', live: 'tournaments', ranks: 'ranks', players: 'players', vault: 'vault' }[nav];
-    document.querySelectorAll('.topnav button').forEach(b => b.classList.toggle('active', b.dataset.top === topOf));
+    document.querySelectorAll('.tabbar button[data-nav]').forEach(b => {
+      b.classList.toggle('active', b.dataset.nav === nav);
+      if (b.dataset.nav === 'live') b.disabled = !hasLive();
+    });
     syncControls();
     document.querySelectorAll('.nav-item[data-nav]').forEach(b => {
       const on = b.dataset.nav === nav;
@@ -121,8 +118,6 @@
     $('pageTitle').textContent = t;
     $('pageSub').textContent = s;
     $('headCta').hidden = cur === 'setup-screen';
-    document.querySelector('.page-head').hidden = cur === 'home-screen' || cur === 'ranks-screen';
-    Home.render();
     summary();
     if (cur === 'tournament-screen') liveDetails();
     if (cur === 'archive-view-screen') viewDetails();
@@ -146,7 +141,7 @@
     const cur = current();
     if (cur === 'archive-view-screen') return '#/archive/' + encodeURIComponent(currentlyViewingArchiveId || '');
     if (cur === 'players-screen') { const p = window.Players && Players.selected(); return '#/players' + (p ? '/' + encodeURIComponent(p) : ''); }
-    return { 'home-screen': '#/home', 'ranks-screen': '#/rankings', 'setup-screen': '#/new', 'tournament-screen': '#/live/' + encodeURIComponent(typeof tournamentId !== 'undefined' ? tournamentId : ''), 'vault-screen': '#/archive', 'record-screen': '#/record' }[cur];
+    return { 'setup-screen': '#/new', 'tournament-screen': '#/live/' + encodeURIComponent(typeof tournamentId !== 'undefined' ? tournamentId : ''), 'vault-screen': '#/archive', 'record-screen': '#/record' }[cur];
   }
   function writeRoute() {
     if (routing) return;
@@ -169,20 +164,15 @@
     else if (page === 'players') { go('players'); if (arg) Players.open(arg); }
     else if (page === 'record') go('record');
     else if (page === 'new') go('setup');
-    else if (page === 'rankings') go('ranks');
-    else if (page === 'home') go('home');
     sync();
     routing = false;
   }
-  window.addEventListener('popstate', () => applyRoute(location.hash || '#/home'));
+  window.addEventListener('popstate', () => applyRoute(location.hash || '#/new'));
   window.addEventListener('padel:player-selected', writeRoute);
 
   /* ----- navigation (sidebar, phone bottom bar, header button) ----- */
   function go(n) {
-    if (n === 'matches') return go(hasLive() ? 'live' : 'vault');
-    if (n === 'home') showScreen('home-screen');
-    else if (n === 'ranks') showScreen('ranks-screen');
-    else if (n === 'setup') showScreen('setup-screen');
+    if (n === 'setup') showScreen('setup-screen');
     else if (n === 'live') showScreen('tournament-screen');
     else if (n === 'players') { showScreen('players-screen'); Players.render(); }
     else if (n === 'record') { showScreen('record-screen'); Recorder.open(); }
@@ -198,18 +188,13 @@
     const b = e.target.closest('button[data-nav]');
     if (b && !b.disabled) { go(b.dataset.nav); setMenu(false); }
   });
-  // Top bar, home cards and rankings rows
-  document.querySelector('.main').addEventListener('click', e => {
-    const top = e.target.closest('[data-top]'), to = e.target.closest('[data-go]'), who = e.target.closest('[data-player]');
-    if (top) go(top.dataset.top === 'tournaments' ? (hasLive() ? 'live' : 'setup') : top.dataset.top);
-    else if (to) { go(to.dataset.go); if (to.dataset.go === 'live') switchTab('active'); }
-    else if (who) { go('players'); Players.open(who.dataset.player); }
-  });
 
-  /* ----- the sidebar is a slide-in menu, opened from the menu button ----- */
+  /* ----- phones: the sidebar slides in from the menu button ----- */
+  const phone = window.matchMedia('(max-width: 759px)');
   const sidebar = $('sidebar'), scrim = $('scrim'), menuBtn = $('menuBtn');
-  const syncInert = () => sidebar.toggleAttribute('inert', !sidebar.classList.contains('open'));
+  const syncInert = () => sidebar.toggleAttribute('inert', phone.matches && !sidebar.classList.contains('open'));
   function setMenu(open) {
+    if (!phone.matches) open = false;
     if (open === sidebar.classList.contains('open')) return syncInert();
     sidebar.classList.toggle('open', open);
     scrim.hidden = !open;
@@ -223,6 +208,7 @@
   $('sideClose').addEventListener('click', () => setMenu(false));
   scrim.addEventListener('click', () => setMenu(false));
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && sidebar.classList.contains('open')) setMenu(false); });
+  phone.addEventListener('change', () => { if (!phone.matches) setMenu(false); syncInert(); });
   syncInert();
   $('headCta').addEventListener('click', () => go('setup'));
 
@@ -275,12 +261,8 @@
   });
 
   /* ----- keep shell in sync with the engine (no engine hooks needed) ----- */
-  const mo = new MutationObserver(records => {
-    const shown = records.filter(r => SCREENS.includes(r.target.id) && /\bhidden\b/.test(r.oldValue || '') && !r.target.classList.contains('hidden')).pop();
-    if (shown && SCREENS.filter(id => !$(id).classList.contains('hidden')).length > 1) showScreen(shown.target.id);
-    sync();
-  });
-  SCREENS.forEach(id => mo.observe($(id), { attributes: true, attributeFilter: ['class'], attributeOldValue: true }));
+  const mo = new MutationObserver(sync);
+  SCREENS.forEach(id => mo.observe($(id), { attributes: true, attributeFilter: ['class'] }));
   [$('archive-count-badge'), $('round-title'), $('format-bubble-text'), $('tournament-completed-banner')]
     .forEach(el => mo.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] }));
 
@@ -317,7 +299,7 @@
     }
   });
   window.addEventListener('padel:data-changed', () => {
-    syncStatus(); summary(); backupState(); syncControls(); Home.render();
+    syncStatus(); summary(); backupState(); syncControls();
     if (current() === 'vault-screen') renderSavedTournamentsList();
     if (waiting && CloudSync.state.lastSync) { const hash = waiting; waiting = null; if (location.hash === hash || current() === 'setup-screen' || current() === 'vault-screen') applyRoute(hash); }
   });
@@ -387,75 +369,34 @@
     else if (v < 0) { el.value = 0; note(el, 'Points can’t be below 0.'); }
   }, true);
 
-  /* ----- touch screens: tapping a score box opens the score screen ----- */
+  /* ----- touch screens: tap a score box and pick the number ----- */
   const touch = window.matchMedia('(pointer: coarse)');
   let pad = null;
   const closePad = () => { if (pad) { pad.remove(); pad = null; document.body.classList.remove('pad-open'); } };
-  function openPad(first) {
+  function openPad(input) {
     closePad();
-    const box = first.closest('.score-box, .edit-scores');
-    const ids = [...box.querySelectorAll('.score-input')].map(i => i.id);
-    const inputs = () => ids.map(id => $(id));      // looked up each time: a live refresh redraws the courts
-    const max = Number(first.max), block = first.closest('.court-block, .edit-row') || box.parentElement;
-    const teams = [...block.querySelectorAll('.team-names')].map(el => [...el.querySelectorAll('span')].map(s => s.textContent.trim()).join(' & ') || el.textContent.trim());
-    const names = [teams[0] || 'Team 1', teams[1] || 'Team 2'];
-    const court = block.querySelector('.court-id b');
-    const before = inputs().map(i => i.value);
-    const submit = () => block.querySelector('.flow-submit');
-    let side = Math.max(0, ids.indexOf(first.id));
-    const set = (i, v) => { const el = inputs()[i]; if (el) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
-
     pad = document.createElement('div');
     pad.className = 'score-pad';
-    pad.setAttribute('role', 'dialog');
-    pad.setAttribute('aria-label', 'Enter the score');
-    pad.innerHTML = `<div class="sp-photo"><button type="button" data-cancel>← ${court ? 'Court ' + Number(court.textContent) : 'Back'}</button><h2>Enter the score</h2></div>
-      <div class="sp-body">
-        <div class="sp-board">${[0, 1].map(i => `<button type="button" data-side="${i}"><span></span><b></b></button>`).join('')}</div>
-        <p class="sp-hint"></p>
-        <div class="score-grid">${Array.from({ length: max + 1 }, (_, n) => `<button type="button" data-v="${n}">${n}</button>`).join('')}</div>
-        <p class="sp-note"></p>
-        <button type="button" class="btn btn-primary sp-save" data-close></button>
-        <button type="button" class="sp-kb" data-kb>Use the keyboard</button>
-      </div>`;
-    const paint = () => {
-      const v = inputs().map(i => (i ? i.value : ''));
-      pad.querySelectorAll('[data-side]').forEach((b, i) => {
-        b.classList.toggle('on', i === side);
-        b.querySelector('span').textContent = names[i];
-        b.querySelector('b').textContent = v[i] === '' ? '–' : v[i];
-      });
-      pad.querySelector('.sp-hint').textContent = 'Tap points for ' + names[side];
-      pad.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', v[side] === b.dataset.v));
-      const done = v[0] !== '' && v[1] !== '';
-      pad.querySelector('.sp-note').textContent = done ? `The other team fills in: ${max} − ${v[side]} = ${v[1 - side]}` : 'The other team fills in by itself.';
-      const save = pad.querySelector('.sp-save');
-      save.disabled = !done;
-      save.textContent = done ? `${submit() ? 'Save' : 'Set'} ${v[0]} – ${v[1]}` : 'Pick a score';
-    };
+    const max = Number(input.max);
+    pad.innerHTML = `<div class="score-pad-head"><strong>Points (0 to ${max})</strong><button type="button" data-kb>Keyboard</button><button type="button" data-close>Done</button></div>
+      <div class="score-grid">${Array.from({ length: max + 1 }, (_, n) => `<button type="button" data-v="${n}" aria-pressed="${input.value === String(n)}">${n}</button>`).join('')}</div>`;
     pad.addEventListener('pointerdown', e => e.preventDefault()); // keep the score box focused
     pad.addEventListener('click', e => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.v !== undefined) { set(side, b.dataset.v); paint(); }
-      else if (b.dataset.side !== undefined) { side = Number(b.dataset.side); paint(); }
-      else if (b.hasAttribute('data-kb')) {
-        closePad();
-        const el = inputs()[side];
-        if (el) { el.dataset.keyboard = '1'; el.inputMode = 'numeric'; el.blur(); el.focus(); }
-      } else if (b.hasAttribute('data-cancel')) { set(0, before[0]); set(1, before[1]); first.blur(); closePad(); }
-      else {
-        const send = submit();   // court by court saves the court; otherwise the round's button does
-        first.blur(); closePad();
-        if (send) send.click();
-      }
+      if (b.dataset.v !== undefined) {
+        if (input.isConnected) { input.value = b.dataset.v; input.dispatchEvent(new Event('input', { bubbles: true })); }
+        input.blur(); closePad();
+      } else if (b.hasAttribute('data-kb')) { closePad(); input.dataset.keyboard = '1'; input.inputMode = 'numeric'; input.blur(); input.focus(); }
+      else { input.blur(); closePad(); }
     });
     document.body.appendChild(pad);
     document.body.classList.add('pad-open');
-    paint();
+    input.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   document.addEventListener('pointerdown', e => {
     const el = e.target;
+    if (pad && !pad.contains(el) && !(el.classList && el.classList.contains('score-input'))) closePad();
     if (touch.matches && el.classList && el.classList.contains('score-input') && !el.dataset.keyboard) el.inputMode = 'none';
   }, true);
   document.addEventListener('click', e => {
@@ -474,8 +415,7 @@
     const id = activeTournamentId();
     const rec = id && saved().find(t => t.id === id);
     if (rec && !rec.recorded) resumeTournamentById(id, false, true);
-    if (start) applyRoute(start);
-    else { if (!(rec && !rec.recorded)) go('home'); routing = false; history.replaceState(null, '', routeFor()); }
+    if (start) applyRoute(start); else { routing = false; history.replaceState(null, '', routeFor()); }
   };
   // after the engine has set up the form (its DOMContentLoaded handlers)
   if (document.readyState === 'complete') open(); else window.addEventListener('load', open);

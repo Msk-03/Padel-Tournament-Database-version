@@ -180,8 +180,6 @@ index.html              App shell (sidebar, screens, forms, sync dialog)
 style.css               Layout, theme and responsive rules
 app.js                  Tournament engine: scheduling, scoring, ranking, archive
 cloud.js                Storage on the device + sync with the online database
-home.js                 Home and Rankings pages
-assets/                 Home and score-screen photos
 safe.js                 Cleans names and saved text (used by the app, shared page and server)
 players.js              Player stats screen
 record.js               Record a past tournament (final table entry)

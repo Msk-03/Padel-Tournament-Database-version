@@ -1,14 +1,9 @@
 # Changelog
 
-## 1.7.0 – 2026-12-21
+## 1.7.1 – 2026-12-21
 
-Layouts from the light, photo-led concept, in the existing colours and font (light and night).
-- Home page with photo, New tournament button, and Live now / Top player / Next round cards; on phones the live courts and "Enter scores".
-- Rankings page: number 1 over the photo, then win-rate bars.
-- Top bar on desktop (Tournaments, Rankings, Players, Archive); the sidebar is now a menu opened from the top bar on every screen size.
-- Phone tab bar: Home, Matches, Ranks, Players.
-- Full-screen score entry on touch screens.
-- The app opens on Home; a refresh during a tournament still returns to it.
+- Back to the earlier layout (replaces the 1.7.0 home page and navigation), with photos in place of the solid blue panels.
+- Saved tournaments stay visible even if safe.js is missing from a deploy.
 
 ## 1.6.2 – 2026-12-21
 

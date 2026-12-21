@@ -3001,7 +3001,7 @@
         showOnly(screen);
     }
 
-    const SCREEN_IDS = ['home-screen', 'ranks-screen', 'setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
+    const SCREEN_IDS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
     const currentScreenId = () => SCREEN_IDS.find(x => !document.getElementById(x).classList.contains('hidden')) || 'setup-screen';
     const showOnly = id => SCREEN_IDS.forEach(x => document.getElementById(x).classList.toggle('hidden', x !== id));
 
