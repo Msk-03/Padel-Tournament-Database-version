@@ -1018,3 +1018,18 @@ body.tv .match-center:not(:has(.vh-now)) .view-standings{grid-column:1/-1}
 .spotlight .court-art,.spotlight .spot-tag{display:none}
 .archive-card.is-live,.btn-submit,.pl-card.open{background:linear-gradient(rgba(11,18,32,.55),rgba(11,18,32,.7)),url(assets/racket.jpg) center/cover #0B1220}
 .photo-frame.is-cutout-frame{background:linear-gradient(120deg,var(--spot-from),var(--spot-to))}
+
+/* ===== phones: picture header and floating bottom bar ===== */
+@media (max-width:759px){
+  /* pages without their own photo panel get the picture behind the page title */
+  .main:has(#tournament-screen.hidden):has(#archive-view-screen.hidden) .head-row{align-items:flex-end;min-height:230px;padding:20px 18px;border-radius:22px;color:#fff;
+    background:linear-gradient(0deg,rgba(11,18,32,.94) 0%,rgba(11,18,32,.45) 55%,rgba(11,18,32,.05) 100%),url(assets/hero.jpg) 50% 0/cover #0B1220}
+  .main:has(#tournament-screen.hidden):has(#archive-view-screen.hidden) .head-row .page-sub{color:#DBEAFE}
+  .tabbar{left:14px;right:14px;bottom:calc(10px + env(safe-area-inset-bottom));gap:4px;padding:7px;border:0;border-radius:999px;background:#0B1220;box-shadow:0 16px 30px -14px rgba(11,18,32,.6)}
+  [data-theme=dark] .tabbar{background:#1D2A41}
+  .tabbar button{min-height:50px;border-radius:999px;color:#C7D2E5}
+  .tabbar button.active{background:var(--lime);color:var(--lime-ink)}
+  .tabbar button:disabled{opacity:.4}
+  .main{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+  #toast{bottom:96px}
+}

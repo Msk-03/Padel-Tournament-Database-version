@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.2 – 2026-12-21
+
+- Phones: picture behind the page title, and a floating bottom bar.
+
 ## 1.7.1 – 2026-12-21
 
 - Back to the earlier layout (replaces the 1.7.0 home page and navigation), with photos in place of the solid blue panels.
