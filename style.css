@@ -902,3 +902,17 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.6;cursor:pointer}
   .late-pick{margin-left:0}
 }
 .flow-idle>.court-id,.flow-idle>.flow-why{grid-area:auto!important}
+
+/* Leaderboard: Total pts next to the average; the hybrid-only pairing column */
+.leaderboard-table:not(.is-hybrid) .hyb-col{display:none}
+.leaderboard-table td.tot-col{font-weight:600}
+.upc-row{display:grid;grid-template-columns:4.2em 1fr;gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.4}
+.upc-row:first-of-type{border-top:0}
+.upc-lbl{font-weight:600;white-space:nowrap;color:var(--muted)}
+.upc-match{min-width:0}
+.upc-note{display:block;font-size:12px;color:var(--c-loss,#c0392b);font-style:normal;margin-top:2px}
+/* Four tournament tabs: share the width on phones (labels may wrap to two lines) */
+@media (max-width:560px){
+  #tournament-screen .tabs{gap:4px;overflow:visible}
+  #tournament-screen .tab-btn{flex:1 1 0;min-width:0;white-space:normal;text-align:center;font-size:13px;line-height:1.2;padding:6px 2px 10px}
+}

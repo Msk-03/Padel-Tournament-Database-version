@@ -1378,6 +1378,7 @@
         if (tabId === 'history') {
             appendHistoryView();
         }
+        if (tabId === 'upcoming') renderUpcoming();
     }
 
     // Super Mexicano court multipliers by number of courts in use, listed Court 1 (top) first.
@@ -1429,9 +1430,11 @@
             }
         });
     }
+    // Hybrid only: the "Actual pts" used to pair challenge rounds (frozen during a challenge).
+    // Other formats hide this column – "Total pts" next to the average shows all points scored.
     function thirdColumnCell(p, fmt, history, state) {
-        if (fmt === 'hybrid') return `<td class="raw-col" title="Match points only (no rest points)">${fmtPts(getActualPoints(p, state, history))}</td>`;
-        return `<td class="raw-col" title="Points scored in matches at 1.0x. Used only for rest averages.">${fmtPts(getRawPoints(p, history))}</td>`;
+        if (fmt === 'hybrid') return `<td class="raw-col hyb-col" title="Match points only (no rest points)">${fmtPts(getActualPoints(p, state, history))}</td>`;
+        return `<td class="raw-col hyb-col"></td>`;
     }
 
     // Points scored in matches at 1.0x (no multipliers, no rest awards). Shown in the tables and
@@ -2542,6 +2545,7 @@
         let displayList = rankStandings(participants, format);
 
         const tbody = document.getElementById('leaderboard-body');
+        tbody.closest('table').classList.toggle('is-hybrid', format === 'hybrid');
         tbody.innerHTML = displayList.map((p, idx) => {
             const diff = shownDiff(actualPts(p), actualLost(p));
             const diffSign = diff > 0 ? '+' : '';
@@ -2556,6 +2560,7 @@
                     <td><strong>${rankBadge}</strong></td>
                     <td><strong>${p.name}</strong>${boxBadge}</td>
                     <td class="avg-col">${avgActual(p).toFixed(1)}</td>
+                    <td class="tot-col">${ptsCell(actualPts(p))}</td>
                     <td>${Math.round(winRate(p) * 100)}%</td>
                     ${thirdColumnCell(p, format, matchHistoryLog, hybridState)}
                     <td style="color:var(--c-loss);">${ptsCell(actualLost(p))}</td>
@@ -2628,47 +2633,62 @@
             histContainer.innerHTML = html;
         }
 
-        // Render upcoming rounds schedule for Americano & Team Americano
-        const schedContainer = document.getElementById('upcoming-schedule-container');
-        const schedList = document.getElementById('upcoming-schedule-list');
-        if ((format === 'americano' || format === 'team-americano') && fullPrecomputedSchedule && fullPrecomputedSchedule.length > 0 && !isTournamentFinished) {
-            schedContainer.classList.remove('hidden');
-            let futureHtml = '';
-            const isTeam = isTeamFormat();
+        renderUpcoming();
+    }
 
-            fullPrecomputedSchedule.forEach(rnd => {
-                if (rnd.round >= currentRound) {
-                    const isNext = rnd.round === currentRound;
-                    futureHtml += `
-                        <div class="history-item" style="${isNext ? 'border: 1px solid var(--accent);' : 'opacity: 0.85;'}">
-                            <div class="history-round-title" style="display:flex; justify-content:space-between;">
-                                <span>Round ${rnd.round} Schedule</span>
-                                ${isNext ? '<span class="badge" style="background:var(--accent);">Current Round</span>' : ''}
-                            </div>
-                    `;
-                    rnd.matches.forEach(m => {
-                        const t1 = isTeam ? m.p1 : `${m.p1} & ${m.p2}`;
-                        const t2 = isTeam ? m.p3 : `${m.p3} & ${m.p4}`;
-                        futureHtml += `
-                            <div class="history-court-line" style="padding: 3px 0;">
-                                <strong>Court ${m.courtNum}:</strong>
-                                <span>${t1} <span style="color:var(--text-muted); font-size:12px;">vs</span> ${t2}</span>
-                            </div>
-                        `;
-                    });
-                    if (rnd.byes && rnd.byes.length > 0) {
-                        const byeNames = rnd.byes.map(b => (b ? b.name : '')).filter(n => n.length > 0).join(', ');
-                        if (byeNames.length > 0) {
-                            futureHtml += `<div style="margin-top: 4px; font-size: 12px; color: var(--text-muted)"><em>Sitting Out: ${byeNames}</em></div>`;
-                        }
-                    }
-                    futureHtml += `</div>`;
-                }
-            });
-            schedList.innerHTML = futureHtml || '<p style="color:var(--text-muted); text-align:center;">No upcoming rounds remaining.</p>';
-        } else if (schedContainer) {
-            schedContainer.classList.add('hidden');
+    // "Upcoming" tab: matches still to be played.
+    function renderUpcoming() {
+        const list = document.getElementById('upcoming-schedule-list');
+        const intro = document.getElementById('upcoming-intro');
+        if (!list || !intro) return;
+        const isTeam = isTeamFormat();
+        const vs = '<span style="color:var(--text-muted); font-size:12px;">vs</span>';
+        const teams = m => isTeam ? [m.p1, m.p3] : [`${m.p1} & ${m.p2}`, `${m.p3} & ${m.p4}`];
+        const line = (label, m, note = '') => {
+            const [a, b] = teams(m);
+            return `<div class="upc-row"><span class="upc-lbl">${label}</span><span class="upc-match">${a} ${vs} ${b}${note ? `<em class="upc-note">${note}</em>` : ''}</span></div>`;
+        };
+        const box = (title, body, highlight = false, badge = '') => `<div class="history-item"${highlight ? ' style="border:1px solid var(--accent);"' : ''}>
+            <div class="history-round-title" style="display:flex; justify-content:space-between; gap:8px;"><span>${title}</span>${badge ? `<span class="badge" style="background:var(--accent);">${badge}</span>` : ''}</div>${body}</div>`;
+
+        if (isTournamentFinished) {
+            intro.textContent = 'The tournament is finished – no matches left.';
+            list.innerHTML = '';
+            return;
         }
+
+        if (flowMode) {
+            const playing = flowQueue.filter(m => m.status === 'playing').sort((a, b) => a.court - b.court);
+            const pins = flowQueue.filter(m => m.status === 'planned' && m.pinCourt).sort((a, b) => a.pinCourt - b.pinCourt);
+            const rest = flowQueue.filter(m => m.status === 'planned' && !m.pinCourt);
+            const late = new Set(lateIds);
+            const lateNote = m => { const n = flowMatchIds(m).filter(id => late.has(id)).map(nameOfId); return n.length ? `waits for ${n.join(', ')} (late)` : ''; };
+            intro.textContent = `${flowQueue.filter(m => m.status === 'done').length} of ${flowQueue.length} matches played. The order below is the bracket; it can change when someone is late.`;
+            let html = '';
+            if (playing.length) html += box('On court now', playing.map(m => line(`Court ${m.court}`, m)).join(''), true, 'Playing');
+            if (pins.length) html += box('Next on each court', pins.map(m => line(`Court ${m.pinCourt}`, m, lateNote(m))).join(''));
+            if (rest.length) html += box(`Still to play (${rest.length})`, rest.map((m, i) => line(`${i + 1}.`, m, lateNote(m))).join(''));
+            list.innerHTML = html || '<p class="helper-text">No matches left.</p>';
+            return;
+        }
+
+        if ((format === 'americano' || format === 'team-americano') && fullPrecomputedSchedule && fullPrecomputedSchedule.length) {
+            const future = fullPrecomputedSchedule.filter(r => r.round >= currentRound);
+            intro.textContent = future.length ? `${future.length} round${future.length > 1 ? 's' : ''} left, including the one on court now.` : 'No rounds left.';
+            list.innerHTML = future.map(rnd => {
+                const byes = (rnd.byes || []).map(b => (b ? b.name : '')).filter(Boolean).join(', ');
+                return box(`Round ${rnd.round}`, rnd.matches.map(m => line(`Court ${m.courtNum}`, m)).join('') +
+                    (byes ? `<div style="margin-top:4px; font-size:12px; color:var(--text-muted)"><em>Resting: ${byes}</em></div>` : ''),
+                    rnd.round === currentRound, rnd.round === currentRound ? 'On court now' : '');
+            }).join('');
+            return;
+        }
+
+        intro.textContent = 'In this format the next round is drawn from the standings after each round, so only the round on court is known.';
+        list.innerHTML = roundActiveMatches && roundActiveMatches.length
+            ? box(`Round ${currentRound}`, roundActiveMatches.map(m => line(`Court ${m.courtNum}`, m)).join('') +
+                (sittingOutThisRound && sittingOutThisRound.length ? `<div style="margin-top:4px; font-size:12px; color:var(--text-muted)"><em>Resting: ${sittingOutThisRound.map(x => x.name).join(', ')}</em></div>` : ''), true, 'On court now')
+            : '';
     }
 
     function finishAndSaveTournament() {
@@ -2899,6 +2919,7 @@
 
         let displayList = rankStandings(t.participants || t.players || [], t.format);
 
+        document.getElementById('view-archive-leaderboard').closest('table').classList.toggle('is-hybrid', t.format === 'hybrid');
         document.getElementById('view-archive-leaderboard').innerHTML = displayList.map((p, idx) => {
             const diff = shownDiff(actualPts(p), actualLost(p));
             const diffSign = diff > 0 ? '+' : '';
@@ -2909,6 +2930,7 @@
                     <td><strong>${isWinner ? '👑 #1' : `#${idx + 1}`}</strong></td>
                     <td><strong>${p.name}</strong>${boxBadge}</td>
                     <td class="avg-col">${avgActual(p).toFixed(1)}</td>
+                    <td class="tot-col">${ptsCell(actualPts(p))}</td>
                     <td>${Math.round(winRate(p) * 100)}%</td>
                     ${thirdColumnCell(p, t.format, t.matchHistory, t.hybridState)}
                     <td style="color:var(--c-loss);">${ptsCell(actualLost(p))}</td>

@@ -6,6 +6,8 @@
 - **Late players**: tick them on the setup screen (they rest first), or mark someone late during play. Their matches are pushed back until they arrive. If no bracket match fits a free court, a new match is made from the players who are resting – fresh teammates only, those who have waited longest first, and never 3 players straight back together from the same match – and the rest of the bracket is rebuilt so everyone still plays exactly their number of matches with no repeated teammate. When nothing can be played without the late players, all courts pause.
 - Matches are numbered in the order they start and shown in Match history in rounds of one match per court; when a round is complete, those not in it get rest points (matchmaking total only). Scores can be corrected; standings are rebuilt from the match list.
 - Americano brackets never repeat a teammate (the schedule is rebuilt until none repeats).
+- New **Upcoming** tab next to Leaderboard and Match history: court by court shows the matches on court, the next match of each court and the rest of the bracket (matches waiting for a late player are marked); round by round shows the remaining rounds with who rests; Mexicano-type formats show the round on court.
+- Leaderboards (live, final and saved tournaments) show **Total pts** – all points scored in matches – next to Avg pts. Hybrid keeps its own Actual pts column.
 
 ## 1.4.0 – 2026-11-09
 

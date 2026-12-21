@@ -217,6 +217,7 @@
             <button class="tab-btn active" id="tab-active" onclick="switchTab('active')">Active round</button>
             <button class="tab-btn" id="tab-leaderboard" onclick="switchTab('leaderboard')">Leaderboard</button>
             <button class="tab-btn" id="tab-history" onclick="switchTab('history')">Match history</button>
+            <button class="tab-btn" id="tab-upcoming" onclick="switchTab('upcoming')">Upcoming</button>
           </div>
           <div id="content-active" class="tab-content">
             <div id="tournament-completed-banner" class="hidden">
@@ -239,13 +240,15 @@
           <div id="content-leaderboard" class="tab-content hidden">
             <div id="leaderboard-champion-podium" class="hidden"></div>
             <div class="table-responsive"><table class="leaderboard-table"><thead><tr>
-              <th>Rank</th><th id="th-name-label">Player / Team</th><th title="Average actual points per match – decides the order">Avg pts</th><th title="Wins ÷ matches played – second tie-break">Win %</th><th class="th-raw" title="Points scored in matches at 1.0x (no multipliers, no rest points).">Actual pts</th><th title="Points conceded in the matches played">Pts lost</th><th title="Points won − points lost in the matches played – third tie-break">Diff</th><th>Played</th><th>W</th><th>T</th><th>L</th><th title="Times sat out">Byes</th><th class="mm-col" title="Points including rest points and multipliers. Only used to pair players for the next rounds (matchmaking); not used for the standings.">Matchmaking pts</th>
+              <th>Rank</th><th id="th-name-label">Player / Team</th><th title="Average points scored per match – decides the order">Avg pts</th><th title="All points scored in the matches played (no rest points, no multipliers)">Total pts</th><th title="Wins ÷ matches played – second tie-break">Win %</th><th class="th-raw hyb-col" title="Points scored in matches at 1.0x (no multipliers, no rest points).">Actual pts</th><th title="Points conceded in the matches played">Pts lost</th><th title="Points won − points lost in the matches played – third tie-break">Diff</th><th>Played</th><th>W</th><th>T</th><th>L</th><th title="Times sat out">Byes</th><th class="mm-col" title="Points including rest points and multipliers. Only used to pair players for the next rounds (matchmaking); not used for the standings.">Matchmaking pts</th>
             </tr></thead><tbody id="leaderboard-body"></tbody></table></div>
           </div>
           <div id="content-history" class="tab-content hidden">
             <div id="history-container"><p class="helper-text">No matches played yet.</p></div>
-            <div id="upcoming-schedule-container" class="hidden">
-              <h2 class="panel-title gap-top">Upcoming rounds schedule</h2>
+          </div>
+          <div id="content-upcoming" class="tab-content hidden">
+            <div id="upcoming-schedule-container">
+              <p class="helper-text" id="upcoming-intro"></p>
               <div id="upcoming-schedule-list"></div>
             </div>
           </div>
@@ -293,7 +296,7 @@
         <div class="match-center">
           <h2 class="panel-title">Current / final standings</h2>
           <div class="table-responsive"><table class="leaderboard-table"><thead><tr>
-            <th>Rank</th><th>Participant</th><th title="Average actual points per match – decides the order">Avg pts</th><th title="Wins ÷ matches played – second tie-break">Win %</th><th class="th-raw" title="Points scored in matches at 1.0x (no multipliers, no rest points).">Actual pts</th><th title="Points conceded in the matches played">Pts lost</th><th title="Points won − points lost in the matches played – third tie-break">Diff</th><th>Played</th><th>W</th><th>T</th><th>L</th><th title="Times sat out">Byes</th><th class="mm-col" title="Points including rest points and multipliers. Only used to pair players for the next rounds (matchmaking); not used for the standings.">Matchmaking pts</th>
+            <th>Rank</th><th>Participant</th><th title="Average points scored per match – decides the order">Avg pts</th><th title="All points scored in the matches played (no rest points, no multipliers)">Total pts</th><th title="Wins ÷ matches played – second tie-break">Win %</th><th class="th-raw hyb-col" title="Points scored in matches at 1.0x (no multipliers, no rest points).">Actual pts</th><th title="Points conceded in the matches played">Pts lost</th><th title="Points won − points lost in the matches played – third tie-break">Diff</th><th>Played</th><th>W</th><th>T</th><th>L</th><th title="Times sat out">Byes</th><th class="mm-col" title="Points including rest points and multipliers. Only used to pair players for the next rounds (matchmaking); not used for the standings.">Matchmaking pts</th>
           </tr></thead><tbody id="view-archive-leaderboard"></tbody></table></div>
           <h2 class="panel-title gap-top">Match history log</h2>
           <div id="view-archive-history"></div>
