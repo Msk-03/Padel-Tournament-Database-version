@@ -115,6 +115,13 @@ export const SCHEMA = [
      END IF;
    END $$`,
 
+  // v1.8: settings shared by all devices (the live stream's video links).
+  `CREATE TABLE IF NOT EXISTS app_settings (
+    key        TEXT PRIMARY KEY,
+    value      JSONB       NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+
   // Career totals per player, ready to query from the Neon SQL editor.
   `CREATE OR REPLACE VIEW player_career_stats AS
     SELECT p.id,

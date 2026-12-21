@@ -119,3 +119,10 @@ CREATE OR REPLACE VIEW player_career_stats AS
 -- v1.6: server receive time, used to sync photos and player details.
 ALTER TABLE player_photos ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('milliseconds', now());
 ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('milliseconds', now());
+
+-- v1.8: settings shared by all devices (the live stream's video links).
+CREATE TABLE IF NOT EXISTS app_settings (
+  key        TEXT PRIMARY KEY,
+  value      JSONB       NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

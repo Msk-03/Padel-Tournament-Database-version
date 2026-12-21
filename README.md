@@ -167,6 +167,7 @@ The full schema is in `db/schema.sql`.
 
 | Method | Path | Access | Does |
 |---|---|---|---|
+| GET, PUT | `/api/stream` | public to read, key to change | live stream video links (see `STREAMING.md`) |
 | GET | `/api/health` | public | database reachable, saving enabled, key valid |
 | GET | `/api/tournaments` | public | summaries of all tournaments |
 | GET | `/api/tournaments?ids=a,b` | public | full records (up to 25) |

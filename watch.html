@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Watch live · Padel Center</title>
+  <meta name="theme-color" content="#F8FAFC" />
+  <link rel="icon" type="image/png" sizes="192x192" href="padel_app_icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('padel_theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="view-page">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-court" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M8.5 4.5v15M15.5 4.5v15M8.5 12h7"/></symbol>
+  </defs>
+</svg>
+<main class="view-main">
+  <header class="view-top">
+    <div class="brand"><svg class="brand-icon"><use href="#i-court"/></svg><span class="brand-name">Padel<b>Center</b></span></div>
+    <span class="view-top-end"><a class="view-badge view-tv" href="./">Open the app</a></span>
+  </header>
+
+  <section class="detail-card">
+    <div class="watch-head">
+      <h1>Watch live</h1>
+      <span class="chip chip-green" id="watch-total" hidden></span>
+    </div>
+    <div class="watch-views" id="watch-views" role="tablist" aria-label="Camera view"></div>
+    <div class="watch-screen" id="watch-screen"><p>Loading…</p></div>
+    <p class="helper-text" id="watch-note"></p>
+  </section>
+
+  <section class="detail-card watch-scores" id="watch-scores" hidden></section>
+
+  <details class="detail-card watch-setup" id="watch-setup" hidden>
+    <summary>Stream settings (organiser)</summary>
+    <form id="watch-form">
+      <label class="watch-check"><input type="checkbox" id="set-enabled"> <span>Show the stream to everyone</span></label>
+      <label>Court view link<input type="url" id="set-court" placeholder="https://customer-….cloudflarestream.com/…/iframe" autocomplete="off"></label>
+      <label>Player view link<input type="url" id="set-player" placeholder="https://customer-….cloudflarestream.com/…/iframe" autocomplete="off"></label>
+      <p class="helper-text">Paste the playback link of each Cloudflare live input. Never paste a stream key here.</p>
+      <button class="btn btn-primary" type="submit">Save</button>
+      <p class="helper-text" id="set-status" role="status"></p>
+    </form>
+  </details>
+</main>
+<script src="safe.js"></script>
+<script src="watch.js"></script>
+</body>
+</html>

@@ -195,4 +195,6 @@
         if (lastStamp) { lastStamp = ''; load(); }
     }).catch(() => {});
     load();
+    fetch('api/stream', { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+        .then(s => { const link = $('watch-link'); if (link && s && s.enabled) link.hidden = false; }).catch(() => {});
 })();

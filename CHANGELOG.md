@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0 – 2026-12-21
+
+- New **Watch live** page: court view and player view from Cloudflare Stream, chosen by the viewer, with the number watching each. Scores of the tournament being played are shown under the video.
+- Stream settings (organiser or master key): the two playback links and an on/off switch. New table `app_settings`, created automatically.
+- "Watch" in the sidebar and phone bottom bar, and a link on the shared standings page while streaming is on.
+- Setup guide: `STREAMING.md`.
+
 ## 1.7.3 – 2026-12-21
 
 - The picture header now shows on computers and tablets too. The bottom bar stays phone-only.
