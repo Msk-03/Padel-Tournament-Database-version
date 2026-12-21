@@ -428,8 +428,9 @@ window.CloudSync = (() => {
     }
 
     async function pull() {
-        const { tournaments: remote = [] } = await api('/tournaments');
+        const { tournaments: remote = [], deleted: removed = [] } = await api('/tournaments');
         const deleted = new Set(getDeleted());
+        const removedThere = new Set(removed);
         const open = liveId();
         let local = getSavedTournaments();
         const byId = new Map(local.map(t => [t.id, t]));
@@ -448,18 +449,19 @@ window.CloudSync = (() => {
             })
             .map(r => r.id);
 
-        // Uploaded before but gone from the database: deleted on another device.
-        // An empty database is treated as new or reset instead, so local copies
-        // are kept and uploaded again rather than wiped.
-        const missing = local.filter(t => t._synced && !remoteIds.has(t.id) && t.id !== open);
+        // Uploaded before but gone from the database. Remove only those the database lists as deleted;
+        // anything else (e.g. after a restore from an older point) stays on this device.
+        // An empty database is treated as new or reset, so local copies are uploaded again.
+        const gone = local.filter(t => t._synced && !remoteIds.has(t.id) && t.id !== open);
         const freshDatabase = remote.length === 0;
+        const missing = gone.filter(t => freshDatabase || removedThere.has(t.id));
 
         if (!need.length && !missing.length) return false;
         const fresh = need.length ? await fetchFull(need) : [];
 
         local = getSavedTournaments();
+        local = local.filter(t => !(removedThere.has(t.id) && missing.some(m => m.id === t.id)));
         if (freshDatabase) local.forEach(t => { if (missing.some(m => m.id === t.id)) { delete t._synced; delete t._base; } });
-        else local = local.filter(t => !missing.some(m => m.id === t.id));
         const reload = [];
         for (const rec of fresh) {
             const i = local.findIndex(t => t.id === rec.id);

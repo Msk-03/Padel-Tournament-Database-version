@@ -3,6 +3,12 @@
 // db/schema.sql is a copy of the same statements for reading or running by hand.
 
 export const SCHEMA = [
+  // Ids deleted on purpose, so devices remove only these (not ones lost in a database restore).
+  `CREATE TABLE IF NOT EXISTS deleted_tournaments (
+    id         TEXT PRIMARY KEY,
+    deleted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+
   // One row per tournament. `state` holds the app's full saved record, which is
   // what lets any device resume a tournament exactly where it was left.
   `CREATE TABLE IF NOT EXISTS tournaments (

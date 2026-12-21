@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.0 – 2026-12-22
+
+- **Watch live** is now a screen inside the app (`#/watch`): navigation stays visible; it shows only the view selection, viewer numbers and the video. Scores were removed. `watch.html` redirects there.
+- Stream settings have their own button beside Online database (devices with a key only).
+- Fixed: merging players during an unfinished court-by-court tournament lost the renamed player's matches.
+- Fixed: today's date was rejected as "in the future" just after midnight (Record past).
+- Fixed: the offline cache could store error pages.
+- Fixed: after a database restore, newer tournaments were removed from devices. Only tournaments deleted on purpose are removed now (new table `deleted_tournaments`).
+- Fixed: "Total pts" clipped on narrow phones. Removed the unused `home.js`.
+
 ## 1.8.0 – 2026-12-21
 
 - New **Watch live** page: court view and player view from Cloudflare Stream, chosen by the viewer, with the number watching each. Scores of the tournament being played are shown under the video.

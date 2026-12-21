@@ -23,7 +23,8 @@ window.Recorder = (() => {
     const diffOf = r => (r.won === '' || r.lost === '') ? '–' : (d => (d > 0 ? '+' : '') + d)(show(num(r.won) - num(r.lost)));
 
     const isTeam = () => TEAM_FORMATS.includes($('rec-format').value);
-    const today = () => new Date().toISOString().slice(0, 10);
+    // The device's own date: the UTC date is still yesterday just after midnight in Riyadh.
+    const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
     function countRange() {
         const courts = parseInt($('rec-courts').value) || 1;

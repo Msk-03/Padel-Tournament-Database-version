@@ -1,9 +1,8 @@
-/* "Watch live" page (watch.html). Two camera views from Cloudflare Stream; the visitor picks one.
+/* "Watch live" screen. Two camera views from Cloudflare Stream; the visitor picks one.
    Only the chosen view is loaded, so each visitor uses (and you pay for) one video at a time. */
 (() => {
     const $ = id => document.getElementById(id);
     const NAMES = { court: 'Court view', player: 'Player view' };
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const key = () => { try { return localStorage.getItem('padel_organiser_key') || ''; } catch (e) { return ''; } };
     const headers = () => (key() ? { 'x-admin-key': key() } : {});
 
@@ -12,7 +11,7 @@
     const count = { court: null, player: null };   // viewers now; null = not known
     const live = { court: null, player: null };    // true / false; null = not known
     let shown = '';                                // what the player area holds
-    let formFilled = false;
+    let open = false;                              // is the screen showing
 
     const base = v => `https://customer-${v.code}.cloudflarestream.com/${v.id}`;
     const available = () => (settings && settings.enabled ? Object.keys(NAMES).filter(n => settings.views[n]) : []);
@@ -38,6 +37,7 @@
     }
 
     function renderPlayer(force) {
+        if (!open) return;
         const list = available();
         if (list.length && !list.includes(selected)) selected = list[0];
         const view = list.length ? settings.views[selected] : null;
@@ -47,7 +47,6 @@
         $('watch-screen').innerHTML = view
             ? `<iframe src="${base(view)}/iframe?autoplay=true&muted=true" title="${NAMES[selected]}" allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`
             : '<p>There is no live stream right now.</p>';
-        $('watch-note').textContent = view ? 'The video starts muted and runs a little behind the court.' : '';
     }
 
     async function refreshSettings() {
@@ -56,13 +55,6 @@
         } catch (e) {
             if (!settings) $('watch-screen').innerHTML = '<p>Can’t reach the stream right now. Retrying…</p>';
             return;
-        }
-        $('watch-setup').hidden = !settings.canEdit;
-        if (settings.canEdit && !formFilled) {
-            formFilled = true;
-            $('set-enabled').checked = settings.enabled;
-            for (const n of Object.keys(NAMES)) $('set-' + n).value = settings.views[n] ? base(settings.views[n]) + '/iframe' : '';
-            if (!settings.views.court && !settings.views.player) $('watch-setup').open = true;
         }
         renderPlayer();
         renderTabs();
@@ -84,30 +76,6 @@
         renderTabs();
     }
 
-    /* ---------- scores of the tournament being played ---------- */
-    async function refreshScores() {
-        const box = $('watch-scores');
-        try {
-            const { tournaments = [] } = await getJson('api/tournaments');
-            const recent = tournaments
-                .filter(t => !t.is_finished && Date.now() - Date.parse(t.updated_at) < 12 * 3600e3)
-                .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
-            if (!recent) { box.hidden = true; return; }
-            const data = await getJson('api/tournaments?ids=' + encodeURIComponent(recent.id));
-            const t = cleanRecord((data.tournaments || [])[0]);
-            if (!t) { box.hidden = true; return; }
-            const pair = (a, b) => [a, b].filter(Boolean).map(esc).join(' &amp; ');
-            const on = t.roundActiveMatches || [];
-            const done = [...(t.matchHistory || [])].sort((a, b) => b.round - a.round)
-                .flatMap(r => (r.matches || []).map(m => ({ ...m, round: r.round }))).slice(0, 4);
-            box.innerHTML = `
-                <div class="watch-head"><h2>${esc(t.name)}</h2><a class="view-badge view-tv" href="view.html?t=${encodeURIComponent(t.id)}">Full standings</a></div>
-                ${on.length ? `<h3>On court now</h3>${on.map(m => `<div class="watch-match"><small>Court ${esc(m.courtNum)}</small><span>${pair(m.p1, m.p2)}</span><em>vs</em><span>${pair(m.p3, m.p4)}</span></div>`).join('')}` : ''}
-                ${done.length ? `<h3>Latest results</h3>${done.map(m => `<div class="watch-match"><small>Court ${esc(m.playedOn || m.court)}</small><span>${esc(m.team1)}</span><em>${esc(m.score1)} – ${esc(m.score2)}</em><span>${esc(m.team2)}</span></div>`).join('')}` : ''}`;
-            box.hidden = false;
-        } catch (e) { /* keep what is shown */ }
-    }
-
     $('watch-views').addEventListener('click', e => {
         const b = e.target.closest('button[data-view]');
         if (!b) return;
@@ -119,6 +87,21 @@
         renderTabs();
     });
 
+    /* ---------- stream settings dialog ---------- */
+    async function loadForm() {
+        $('set-status').textContent = 'Loading…';
+        $('set-save').disabled = true;   // so an empty form can't overwrite the saved links
+        try {
+            const s = await getJson('api/stream', { headers: headers() });
+            $('set-enabled').checked = s.enabled;
+            for (const n of Object.keys(NAMES)) $('set-' + n).value = s.views[n] ? base(s.views[n]) + '/iframe' : '';
+            $('set-status').textContent = '';
+            $('set-save').disabled = false;
+        } catch (err) {
+            $('set-status').textContent = err.message;
+        }
+    }
+
     $('watch-form').addEventListener('submit', async e => {
         e.preventDefault();
         $('set-status').textContent = 'Saving…';
@@ -129,19 +112,22 @@
                 body: JSON.stringify({ enabled: $('set-enabled').checked, court: $('set-court').value, player: $('set-player').value })
             });
             $('set-status').textContent = 'Saved.';
-            formFilled = false;
-            await refreshSettings();
-            await refreshCounts();
+            if (open) { await refreshSettings(); await refreshCounts(); }
         } catch (err) {
             $('set-status').textContent = err.message;
         }
     });
 
-    // Poll while the page is on screen.
-    const every = (ms, fn) => setInterval(() => { if (document.visibilityState === 'visible') fn(); }, ms);
-    refreshSettings().then(refreshCounts);
-    refreshScores();
+    // Load and poll only while the screen is showing; leaving it stops the video (and its cost).
+    function toggle(show) {
+        if (show === open) return;
+        open = show;
+        if (open) refreshSettings().then(refreshCounts);
+        else { shown = ''; $('watch-screen').innerHTML = ''; }
+    }
+    const every = (ms, fn) => setInterval(() => { if (open && document.visibilityState === 'visible') fn(); }, ms);
     every(30000, refreshSettings);
     every(10000, refreshCounts);
-    every(15000, refreshScores);
+
+    window.WatchLive = { toggle, loadForm };
 })();

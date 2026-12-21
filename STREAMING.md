@@ -1,6 +1,6 @@
 # Live streaming setup
 
-Two cameras, two Cloudflare "live inputs", one "Watch live" page (`watch.html`).
+Two cameras, two Cloudflare "live inputs", one "Watch live" screen in the app.
 
     Court iPhone  --mobile data-->  Cloudflare input 1  --+
                                                           +--> Watch live page (viewers pick a view)
@@ -13,7 +13,7 @@ Two cameras, two Cloudflare "live inputs", one "Watch live" page (`watch.html`).
 
 ## 2. The app (once)
 1. Deploy this version, open `/api/health` to check it, then open **Watch live**.
-2. On a device that has the organiser key, open **Stream settings**, paste the two **playback links**, tick **Show the stream to everyone** and Save.
+2. On a device that has the organiser key, open **Live stream · Settings** (beside Online database; the sliders icon on phones), paste the two **playback links**, tick **Show the stream to everyone** and Save.
 3. Untick it when the event ends.
 
 Never paste a stream key into the app.

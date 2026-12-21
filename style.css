@@ -1067,6 +1067,21 @@ a.nav-item{text-decoration:none}
 .watch-setup .watch-check{display:flex;align-items:center;gap:10px}
 .watch-setup .btn{justify-self:start}
 
-.view-page .detail-card{padding:18px}
-.watch-setup{margin-top:14px}
 @media (max-width:759px){.view-page .detail-card{padding:14px}.watch-match{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}.watch-match small{grid-column:1/-1}}
+.watch-card{padding:18px}
+.watch-head .chip{margin-left:auto}
+@media (max-width:759px){.watch-card{padding:12px}}
+@media (max-width:380px){.mobile-bar .brand-sm .brand-name{font-size:16px}}
+/* Live and archive tables on phones: keep Avg and Total pts fully on screen */
+@media (max-width:560px){
+  .leaderboard-table:not(.view-table) th,.leaderboard-table:not(.view-table) td{padding-left:4px;padding-right:4px}
+  .leaderboard-table:not(.view-table) th{white-space:normal}
+}
+/* Stream settings fields and a phone top bar with three buttons */
+#streamDialog input[type=url]{width:100%;margin-bottom:12px;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-size:14px}
+#streamDialog .watch-check{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+@media (max-width:420px){
+  .mobile-bar .mobile-actions{gap:4px}
+  .mobile-bar .mobile-actions .icon-btn,.mobile-bar .menu-btn{width:36px;height:36px}
+  .mobile-bar .brand-sm .brand-name{font-size:18px}
+}

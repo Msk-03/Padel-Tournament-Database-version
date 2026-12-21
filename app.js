@@ -1265,7 +1265,7 @@
         maxPoints = parseInt(document.getElementById('match-points').value);
         totalCourts = parseInt(document.getElementById('court-count').value);
         tournamentName = cleanText(document.getElementById('tournament-name').value).trim() || (`${formatTitleName(format)} - ${formatDisplayDate(new Date())}`);
-        tournamentDate = document.getElementById('tournament-date').value || new Date().toISOString().split('T')[0];
+        tournamentDate = document.getElementById('tournament-date').value || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
         isTournamentFinished = false;
 
         const isTeam = isTeamFormat(format);
@@ -3001,7 +3001,7 @@
         showOnly(screen);
     }
 
-    const SCREEN_IDS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
+    const SCREEN_IDS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen', 'live-video-screen'];
     const currentScreenId = () => SCREEN_IDS.find(x => !document.getElementById(x).classList.contains('hidden')) || 'setup-screen';
     const showOnly = id => SCREEN_IDS.forEach(x => document.getElementById(x).classList.toggle('hidden', x !== id));
 

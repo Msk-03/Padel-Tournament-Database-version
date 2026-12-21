@@ -143,13 +143,18 @@ async function save(sql, request, role) {
     if (base && latest) return conflict(latest);
     return { ok: true, id: t.id, stale: true };
   }
+  // Saved again after a delete: it exists, so devices must not remove it.
+  await sql`DELETE FROM deleted_tournaments WHERE id = ${t.id}`;
   return { ok: true, id: t.id, stale: false };
 }
 
 async function remove(sql, url) {
   const id = url.searchParams.get('id');
   if (!isValidId(id)) throw new HttpError(400, 'Invalid tournament id.');
-  const rows = await sql`DELETE FROM tournaments WHERE id = ${id} RETURNING id`;
+  const [rows] = await sql.transaction([
+    sql`DELETE FROM tournaments WHERE id = ${id} RETURNING id`,
+    sql`INSERT INTO deleted_tournaments (id) VALUES (${id}) ON CONFLICT (id) DO UPDATE SET deleted_at = now()`
+  ]);
   return { ok: true, deleted: rows.length > 0 };
 }
 
@@ -160,7 +165,9 @@ export default {
       case 'GET': {
         const sql = await getSql();
         const ids = url.searchParams.get('ids');
-        return json(ids ? { tournaments: await getMany(sql, ids) } : { tournaments: await list(sql) });
+        if (ids) return json({ tournaments: await getMany(sql, ids) });
+        const gone = await sql`SELECT id FROM deleted_tournaments`;
+        return json({ tournaments: await list(sql), deleted: gone.map(r => r.id) });
       }
       case 'PUT':
       case 'POST': {

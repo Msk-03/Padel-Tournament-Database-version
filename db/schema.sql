@@ -126,3 +126,9 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value      JSONB       NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Ids deleted on purpose, so devices remove only these.
+CREATE TABLE IF NOT EXISTS deleted_tournaments (
+  id         TEXT PRIMARY KEY,
+  deleted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

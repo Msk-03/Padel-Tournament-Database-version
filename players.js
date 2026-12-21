@@ -589,11 +589,13 @@ window.Players = (() => {
             (r.byesApplied || []).forEach(b => { b.name = swap(b.name); });
         });
         (t.roundActiveMatches || []).forEach(swapMatch);
+        (t.flowQueue || []).forEach(swapMatch);
         (t.sittingOutThisRound || []).forEach(x => { if (x) x.name = swap(x.name); });
         (t.fullPrecomputedSchedule || []).forEach(r => { (r.matches || []).forEach(swapMatch); (r.byes || []).forEach(x => { if (x) x.name = swap(x.name); }); });
         (t.roundSnapshots || []).forEach(sn => {
             (sn.participants || []).forEach(p => { p.name = swap(p.name); });
             (sn.roundActiveMatches || []).forEach(swapMatch);
+            (sn.flowQueue || []).forEach(swapMatch);
             (sn.sittingOutThisRound || []).forEach(x => { if (x) x.name = swap(x.name); });
         });
         ['partnerCountMatrix', 'lastPartnerRound', 'teamOpponentCount', 'lastTeamOpponentRound'].forEach(f => { if (t[f]) t[f] = swapKeys(t[f]); });
@@ -646,7 +648,7 @@ window.Players = (() => {
         const pr = CloudSync.getProfile(ui.kind, from.key);
         if (pr) { if (!CloudSync.getProfile(ui.kind, keep.key)) CloudSync.setProfile(ui.kind, keep.key, pr); CloudSync.setProfile(ui.kind, from.key, { nickname: '', side: '' }); }
         if (liveId && from.ids.has(liveId)) {
-            const screens = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
+            const screens = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen', 'live-video-screen'];
             resumeTournamentById(liveId);
             screens.forEach(id => document.getElementById(id).classList.toggle('hidden', id !== 'players-screen'));
         }

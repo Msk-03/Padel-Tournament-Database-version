@@ -2,15 +2,16 @@
    summary tiles, live/archive metrics, online-database dialog, PWA install. Engine lives in app.js. */
 (() => {
   const $ = id => document.getElementById(id);
-  const SCREENS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
-  const NAV_OF = { 'setup-screen': 'setup', 'tournament-screen': 'live', 'vault-screen': 'vault', 'archive-view-screen': 'vault', 'players-screen': 'players', 'record-screen': 'record' };
+  const SCREENS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen', 'live-video-screen'];
+  const NAV_OF = { 'setup-screen': 'setup', 'tournament-screen': 'live', 'vault-screen': 'vault', 'archive-view-screen': 'vault', 'players-screen': 'players', 'record-screen': 'record', 'live-video-screen': 'watch' };
   const TITLES = {
     'setup-screen': ['New tournament', 'Choose a format, courts and players'],
     'tournament-screen': ['Live tournament', 'Enter scores court by court, then submit the round'],
     'vault-screen': ['Tournaments', 'Resume, review or delete saved tournaments'],
     'archive-view-screen': ['Tournament details', 'Final standings and match log'],
     'players-screen': ['Player stats', 'Career records across every tournament'],
-    'record-screen': ['Record a past tournament', 'Add an old tournament from its final table']
+    'record-screen': ['Record a past tournament', 'Add an old tournament from its final table'],
+    'live-video-screen': ['Watch live', 'Choose your view']
   };
   const icon = name => `<svg><use href="#i-${name}"/></svg>`;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -117,7 +118,8 @@
     const [t, s] = TITLES[cur];
     $('pageTitle').textContent = t;
     $('pageSub').textContent = s;
-    $('headCta').hidden = cur === 'setup-screen';
+    $('headCta').hidden = cur === 'setup-screen' || cur === 'live-video-screen';
+    if (window.WatchLive) WatchLive.toggle(cur === 'live-video-screen');
     summary();
     if (cur === 'tournament-screen') liveDetails();
     if (cur === 'archive-view-screen') viewDetails();
@@ -141,7 +143,7 @@
     const cur = current();
     if (cur === 'archive-view-screen') return '#/archive/' + encodeURIComponent(currentlyViewingArchiveId || '');
     if (cur === 'players-screen') { const p = window.Players && Players.selected(); return '#/players' + (p ? '/' + encodeURIComponent(p) : ''); }
-    return { 'setup-screen': '#/new', 'tournament-screen': '#/live/' + encodeURIComponent(typeof tournamentId !== 'undefined' ? tournamentId : ''), 'vault-screen': '#/archive', 'record-screen': '#/record' }[cur];
+    return { 'setup-screen': '#/new', 'tournament-screen': '#/live/' + encodeURIComponent(typeof tournamentId !== 'undefined' ? tournamentId : ''), 'vault-screen': '#/archive', 'record-screen': '#/record', 'live-video-screen': '#/watch' }[cur];
   }
   function writeRoute() {
     if (routing) return;
@@ -163,6 +165,7 @@
     } else if (page === 'archive') go('vault');
     else if (page === 'players') { go('players'); if (arg) Players.open(arg); }
     else if (page === 'record') go('record');
+    else if (page === 'watch') go('watch');
     else if (page === 'new') go('setup');
     sync();
     routing = false;
@@ -176,6 +179,7 @@
     else if (n === 'live') showScreen('tournament-screen');
     else if (n === 'players') { showScreen('players-screen'); Players.render(); }
     else if (n === 'record') { showScreen('record-screen'); Recorder.open(); }
+    else if (n === 'watch') showScreen('live-video-screen');
     else { showScreen('vault-screen'); openVaultScreen(); }
     sync();
   }
@@ -277,10 +281,16 @@
     $('syncDetail').textContent = st.detail;
     $('syncBtn').classList.toggle('sync-off', CloudSync.state.api === 'none');
     $('syncForget').hidden = !CloudSync.hasKey();
+    // Stream settings are for devices that hold a key.
+    $('streamBtn').hidden = $('streamBtnMobile').hidden = !CloudSync.canWrite();
   }
   const openSync = () => { setMenu(false); $('syncKey').value = ''; syncStatus(); dialog.showModal(); };
   $('syncBtn').addEventListener('click', openSync);
   $('syncBtnMobile').addEventListener('click', openSync);
+  const openStream = () => { setMenu(false); $('streamDialog').showModal(); WatchLive.loadForm(); };
+  $('streamBtn').addEventListener('click', openStream);
+  $('streamBtnMobile').addEventListener('click', openStream);
+  $('streamClose').addEventListener('click', () => $('streamDialog').close());
   $('syncClose').addEventListener('click', () => dialog.close());
   $('syncNowBtn').addEventListener('click', () => CloudSync.syncNow());
   $('syncForget').addEventListener('click', async () => { await CloudSync.setKey(''); syncStatus(); });

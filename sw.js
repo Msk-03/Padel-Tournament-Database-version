@@ -1,5 +1,5 @@
 // Service worker: installable + works offline (network first, cached fallback)
-const CACHE = 'padel-center-v53';
+const CACHE = 'padel-center-v54';
 const ASSETS = ['./', './index.html', './style.css', './safe.js', './cloud.js', './app.js', './players.js', './record.js', './xlsx.js', './bgremove.js', './backup.js', './view.html', './view.js', './ui.js', './watch.html', './watch.js', './assets/hero.jpg', './assets/racket.jpg', './manifest.json', './padel_app_icon.png', './padel_app_icon_512.png'];
 
 self.addEventListener('install', e => {
@@ -14,6 +14,8 @@ self.addEventListener('fetch', e => {
   if (url.pathname.includes('/api/')) return;                         // database calls always go to the network
   e.respondWith(
     fetch(req).then(res => {
+      // An error page (e.g. a 404 after a bad deploy) must never replace the good offline copy.
+      if (!res.ok) return caches.match(req).then(r => r || res);
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(req, copy));
       return res;
