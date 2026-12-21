@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { SCHEMA } from './schema.js';
+import '../../safe.js'; // sets globalThis.cleanRecord
 
 /* ---------- connection ---------- */
 
@@ -103,18 +104,62 @@ const int = v => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : 0);
 const pts = v => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10000) / 10000 : 0);
 const text = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 
-// Same ordering the app uses for its leaderboard.
+// Same ordering as the app (cloud.js standingsComparator): average actual points per match,
+// then win %, then actual difference. Beat the Box keeps its box order first.
 export function rankParticipants(participants, format) {
+  const won = p => Number(typeof p.rawPoints === 'number' ? p.rawPoints : p.points) || 0;
+  const lost = p => Number(typeof p.rawPointsLost === 'number' ? p.rawPointsLost : p.pointsLost) || 0;
+  const played = p => p.roundsPlayed || ((p.wins || 0) + (p.ties || 0) + (p.losses || 0));
+  const avg = p => (played(p) ? won(p) / played(p) : 0);
+  const rate = p => (played(p) ? (p.wins || 0) / played(p) : 0);
   return [...participants].sort((a, b) => {
-    if (format === 'beat-the-box' && a.currentBox && b.currentBox && a.currentBox !== b.currentBox) {
-      return a.currentBox - b.currentBox;
+    if (format === 'beat-the-box' && a.currentBox && b.currentBox && a.currentBox !== b.currentBox) return a.currentBox - b.currentBox;
+    if (Math.abs(avg(b) - avg(a)) > 1e-9) return avg(b) - avg(a);
+    if (Math.abs(rate(b) - rate(a)) > 1e-9) return rate(b) - rate(a);
+    const diff = (won(b) - lost(b)) - (won(a) - lost(a));
+    if (Math.abs(diff) > 1e-4) return diff;
+    return ((b.points || 0) - (a.points || 0)) || String(a.name).localeCompare(String(b.name));
+  });
+}
+
+// What each participant did in a list of logged rounds.
+function tally(history, names, isTeam) {
+  const out = new Map(names.map(n => [nameKey(n), { roundsPlayed: 0, wins: 0, ties: 0, losses: 0, rawPoints: 0, rawPointsLost: 0 }]));
+  for (const round of Array.isArray(history) ? history : []) {
+    for (const m of Array.isArray(round?.matches) ? round.matches : []) {
+      for (const [side, mine, theirs] of [[m.team1, m.score1, m.score2], [m.team2, m.score2, m.score1]]) {
+        const s = nameKey(side ?? '');
+        for (const n of names) {
+          const k = nameKey(n);
+          if (!(s === k || (!isTeam && (s.startsWith(k + ' & ') || s.endsWith(' & ' + k))))) continue;
+          const t = out.get(k);
+          t.roundsPlayed++;
+          t.rawPoints += Number(mine) || 0;
+          t.rawPointsLost += Number(theirs) || 0;
+          if (mine > theirs) t.wins++; else if (mine < theirs) t.losses++; else t.ties++;
+        }
+      }
     }
-    if ((b.points || 0) !== (a.points || 0)) return (b.points || 0) - (a.points || 0);
-    const diffA = (a.points || 0) - (a.pointsLost || 0);
-    const diffB = (b.points || 0) - (b.pointsLost || 0);
-    if (diffB !== diffA) return diffB - diffA;
-    if ((b.wins || 0) !== (a.wins || 0)) return (b.wins || 0) - (a.wins || 0);
-    return (a.losses || 0) - (b.losses || 0);
+  }
+  return out;
+}
+
+// The standings must follow from the match scores: new totals = saved totals + what changed in the
+// match log. Stops a saved table being rewritten without the matches to back it up.
+export function standingsFollowMatches(record, saved) {
+  const isTeam = TEAM_FORMATS.has(record.format);
+  const people = record.participants || [];
+  const names = people.map(p => p.name);
+  if (!saved && !(record.matchHistory || []).length) return true; // e.g. a recorded past tournament
+  const now = tally(record.matchHistory, names, isTeam);
+  const before = tally(saved?.matchHistory, names, isTeam);
+  const old = new Map((saved?.participants || []).map(p => [nameKey(p.name), p]));
+  return people.every(p => {
+    const k = nameKey(p.name), o = old.get(k) || {};
+    return ['roundsPlayed', 'wins', 'ties', 'losses', 'rawPoints', 'rawPointsLost'].every(f => {
+      if (old.has(k) && o[f] === undefined) return true; // saved by an older version
+      return Math.abs((Number(p[f]) || 0) - ((Number(o[f]) || 0) + now.get(k)[f] - before.get(k)[f])) < 0.01;
+    });
   });
 }
 

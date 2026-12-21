@@ -10,9 +10,9 @@ const SIDES = new Set(['left', 'right', 'both']);
 
 async function list(sql, since) {
   const rows = since
-    ? await sql`SELECT kind, name_key, nickname, side, updated_at FROM player_profiles WHERE updated_at > ${since}::timestamptz`
-    : await sql`SELECT kind, name_key, nickname, side, updated_at FROM player_profiles`;
-  return rows.map(r => ({ kind: r.kind, key: r.name_key, nickname: r.nickname, side: r.side, updated_at: new Date(r.updated_at).toISOString() }));
+    ? await sql`SELECT kind, name_key, nickname, side, updated_at, changed_at FROM player_profiles WHERE changed_at > ${since}::timestamptz`
+    : await sql`SELECT kind, name_key, nickname, side, updated_at, changed_at FROM player_profiles`;
+  return rows.map(r => ({ kind: r.kind, key: r.name_key, nickname: r.nickname, side: r.side, updated_at: new Date(r.updated_at).toISOString(), changed_at: new Date(r.changed_at).toISOString() }));
 }
 
 async function save(sql, request, role) {
@@ -34,7 +34,7 @@ async function save(sql, request, role) {
   const rows = await sql`
     INSERT INTO player_profiles (kind, name_key, nickname, side, updated_at)
     VALUES (${kind}, ${key}, ${nickname}, ${side}, ${ts}::timestamptz)
-    ON CONFLICT (kind, name_key) DO UPDATE SET nickname = EXCLUDED.nickname, side = EXCLUDED.side, updated_at = EXCLUDED.updated_at
+    ON CONFLICT (kind, name_key) DO UPDATE SET nickname = EXCLUDED.nickname, side = EXCLUDED.side, updated_at = EXCLUDED.updated_at, changed_at = date_trunc('milliseconds', now())
     WHERE player_profiles.updated_at <= EXCLUDED.updated_at
     RETURNING name_key`;
   return { ok: true, stale: rows.length === 0 };

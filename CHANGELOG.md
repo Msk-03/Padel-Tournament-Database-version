@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.6.2 – 2026-12-21
+
+- Record a past tournament: the points limit is matches × max points in every format (Super Mexicano wrongly allowed 30% more), and points won plus lost cannot exceed it.
+
+## 1.6.1 – 2026-12-21
+
+- Every points figure on screen is a whole number, including averages and rest-point notes. Exact values are still stored and used for ranking, so two players can show the same average and be ordered by the hidden fraction.
+
+## 1.6.0 – 2026-12-21
+
+**Fixes**
+- Security: names and other saved text are cleaned before they are shown or stored, so a crafted name can no longer run code (or read a key) on another device.
+- Two devices scoring the same tournament no longer overwrite each other: the server refuses a save built on an old copy, and the app replays its own results on the newer copy. An open tournament refreshes about every 8 seconds. If both score the same match, the first one saved is kept and the other device is told.
+- The database's final ranks and winners use the same order as the app. The daily clean-up also corrects tournaments saved earlier.
+- Photos and player details added offline now reach every device.
+- Organiser key: standings must match the match scores.
+- Refreshing the page reopens the live tournament.
+- Scores are whole numbers only, with a message when a value is refused or changed.
+- Record a past tournament: impossible points, repeated names and future dates are flagged as you type.
+- The number of players returns to your choice when courts are reduced.
+- View only: Delete tournament (live screen) and photo / detail buttons are hidden.
+- One rejected tournament no longer blocks the upload of the others.
+
+**Design and layout**
+- "Night court" colours (light and dark), phone bottom tab bar (the menu button stays), tap-to-pick score grid on touch screens, fixed rank and name columns on phones, loading placeholders, messages beside the fields, summary cards only on New tournament and Archive, top-three podium with share button, TV mode on the shared page, and a web address for each page, tournament and player.
+
 ## 1.5.0 – 2026-12-21
 
 - Americano and Team Americano: **Court by court** option (on by default). The whole bracket is prepared at the start (no teammate twice; equal matches when "Equal games" is on, rest points when it is off) and followed match by match. Each court submits its own score and takes the next bracket match whose players are all here and free; every court shows its "Next on this court" match, which is kept for it.

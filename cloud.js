@@ -48,7 +48,13 @@ function titleCaseName(str) {
 
 function getSavedTournaments() {
     try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+        const list = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+        list.forEach(t => {
+            cleanRecord(t);
+            // _base: the database version this copy is built on (used to spot changes from other devices).
+            if (t._synced && !t._base) t._base = t.updatedAt;
+        });
+        return list;
     } catch (e) {
         return [];
     }
@@ -64,10 +70,10 @@ window.CloudSync = (() => {
     const DELETED_STORE = 'padel_sync_deleted_v1';
     // Player photos: { "player:ali hassan": { data, updatedAt, synced } }. data null = removed.
     const PHOTO_STORE = 'padel_player_photos_v1';
-    const PHOTO_SINCE = 'padel_player_photos_since_v1';
+    const PHOTO_SINCE = 'padel_player_photos_since_v2';
     // Player details: { "player:ali hassan": { nickname, side, updatedAt, synced } }.
     const PROFILE_STORE = 'padel_player_profiles_v1';
-    const PROFILE_SINCE = 'padel_player_profiles_since_v1';
+    const PROFILE_SINCE = 'padel_player_profiles_since_v2';
     const API = './api';
     // Fields only needed to resume play. Finished, already-uploaded tournaments
     // can drop them if the device runs out of storage; they are re-downloaded on resume.
@@ -151,7 +157,8 @@ window.CloudSync = (() => {
                 all[k] = { data: r.data || null, updatedAt: r.updated_at, synced: true };
                 changedAny = true;
             }
-            if (!latest || r.updated_at > latest) latest = r.updated_at;
+            const stamp = r.changed_at || r.updated_at;
+            if (!latest || stamp > latest) latest = stamp;
         }
         if (changedAny) writePhotos(all);
         try { localStorage.setItem(PHOTO_SINCE, latest); } catch (e) {}
@@ -167,7 +174,7 @@ window.CloudSync = (() => {
     }
     function setProfile(kind, name, details) {
         const all = readProfiles();
-        all[photoKey(kind, name)] = { nickname: (details && details.nickname || '').trim() || null, side: details && details.side || null, updatedAt: new Date().toISOString(), synced: false };
+        all[photoKey(kind, name)] = { nickname: cleanText(details && details.nickname || '').trim() || null, side: details && details.side || null, updatedAt: new Date().toISOString(), synced: false };
         if (!writeProfiles(all)) return false;
         queueSave();
         return true;
@@ -209,10 +216,11 @@ window.CloudSync = (() => {
         for (const r of remote) {
             const k = r.kind + ':' + r.key, cur = all[k];
             if (!cur || cur.synced || Date.parse(r.updated_at) > Date.parse(cur.updatedAt)) {
-                all[k] = { nickname: r.nickname || null, side: r.side || null, updatedAt: r.updated_at, synced: true };
+                all[k] = { nickname: r.nickname ? cleanText(r.nickname) : null, side: r.side || null, updatedAt: r.updated_at, synced: true };
                 changedAny = true;
             }
-            if (!latest || r.updated_at > latest) latest = r.updated_at;
+            const stamp = r.changed_at || r.updated_at;
+            if (!latest || stamp > latest) latest = stamp;
         }
         if (changedAny) writeProfiles(all);
         try { localStorage.setItem(PROFILE_SINCE, latest); } catch (e) {}
@@ -267,6 +275,7 @@ window.CloudSync = (() => {
             if (!res.ok) {
                 const err = new Error((data && data.error) || `Request failed (${res.status})`);
                 err.status = res.status;
+                err.data = data;
                 throw err;
             }
             return data;
@@ -310,33 +319,89 @@ window.CloudSync = (() => {
         }
     }
 
+    const uploadBody = rec => {
+        const body = { ...rec, baseVersion: rec._base };
+        delete body._synced; delete body._slim; delete body._base; delete body._ops;
+        return JSON.stringify(body);
+    };
+
     async function pushSaves() {
         let anyStale = false;
-        const pending = getSavedTournaments().filter(t => !t._synced && !t._slim);
-        for (const rec of pending) {
-            let res;
-            try {
-                res = await api('/tournaments', { method: 'PUT', body: JSON.stringify(rec) });
-            } catch (e) {
-                if (e.status !== 403) throw e;
-                // Refused (the change would delete matches or players): take the database copy back.
-                state.notice = e.message;
-                const list = getSavedTournaments(), cur = list.find(t => t.id === rec.id);
-                if (cur) { cur._synced = true; cur.updatedAt = '1970-01-01T00:00:00.000Z'; writeLocal(list); }
-                anyStale = true;
-                continue;
-            }
-            if (res && res.stale) anyStale = true;
-            // Mark as synced only if nothing changed locally while uploading.
-            const list = getSavedTournaments();
-            const cur = list.find(t => t.id === rec.id);
-            if (cur && cur.updatedAt === rec.updatedAt) {
-                cur._synced = true;
-                writeLocal(list);
+        const pending = getSavedTournaments().filter(t => !t._synced && !t._slim).map(t => t.id);
+        for (const id of pending) {
+            for (let attempt = 0; attempt < 3; attempt++) {
+                const rec = getSavedTournaments().find(t => t.id === id);
+                if (!rec || rec._synced) break;
+                let res;
+                try {
+                    res = await api('/tournaments', { method: 'PUT', body: uploadBody(rec) });
+                } catch (e) {
+                    if (e.status === 409 && e.data && e.data.current && typeof window.mergeTournament === 'function') {
+                        // Another device saved first: replay this device's actions on its copy, then upload.
+                        const now = getSavedTournaments().find(t => t.id === id);
+                        if (!now) break;
+                        const { record, dropped } = window.mergeTournament(now, cleanRecord(e.data.current));
+                        const list = getSavedTournaments(), i = list.findIndex(t => t.id === id);
+                        list[i] = record; writeLocal(list);
+                        if (dropped) notify('Another device had already scored the same match. Its score was kept.');
+                        if (typeof window.reloadOpenTournament === 'function') window.reloadOpenTournament(id);
+                        continue;
+                    }
+                    // A rejected tournament must not hold up the others.
+                    if (e.status === 400 || e.status === 413) { state.notice = e.message; break; }
+                    if (e.status !== 403) throw e;
+                    // Refused: take the database copy back.
+                    state.notice = e.message;
+                    notify(e.message);
+                    const list = getSavedTournaments(), cur = list.find(t => t.id === id);
+                    if (cur) { cur._synced = true; cur._base = null; delete cur._ops; cur.updatedAt = '1970-01-01T00:00:00.000Z'; writeLocal(list); }
+                    anyStale = true;
+                    break;
+                }
+                if (res && res.stale) anyStale = true;
+                const list = getSavedTournaments();
+                const cur = list.find(t => t.id === id);
+                if (cur) {
+                    cur._base = rec.updatedAt;
+                    const sent = new Set((rec._ops || []).map(o => o.uid));
+                    cur._ops = (cur._ops || []).filter(o => !sent.has(o.uid));
+                    // Synced only if nothing changed locally while uploading.
+                    if (cur.updatedAt === rec.updatedAt) cur._synced = true;
+                    writeLocal(list);
+                }
+                break;
             }
         }
         return anyStale;
     }
+
+    // Short on-screen message.
+    function notify(text) { if (typeof window.showToast === 'function') window.showToast(text); }
+
+    // While a tournament is on screen, fetch changes made on other devices.
+    let refreshing = false;
+    async function refreshOpen() {
+        const id = liveId();
+        if (!id || refreshing || running || state.api !== 'up' || !canWrite() || document.visibilityState !== 'visible') return;
+        const local = getSavedTournaments().find(t => t.id === id);
+        if (!local || !local._synced) return;
+        refreshing = true;
+        try {
+            const { tournaments: remote = [] } = await api('/tournaments');
+            const r = remote.find(x => x.id === id);
+            if (!r || r.updated_at === local._base) return;
+            const [rec] = await fetchFull([id]);
+            const list = getSavedTournaments(), i = list.findIndex(t => t.id === id);
+            if (!rec || i < 0 || !list[i]._synced) return;
+            list[i] = rec; writeLocal(list);
+            if (typeof window.reloadOpenTournament === 'function') window.reloadOpenTournament(id);
+        } catch (e) {
+            /* the next sync reports connection problems */
+        } finally {
+            refreshing = false;
+        }
+    }
+    setInterval(refreshOpen, 8000);
 
     /* ---------- download ---------- */
     async function fetchFull(ids) {
@@ -344,7 +409,7 @@ window.CloudSync = (() => {
         for (let i = 0; i < ids.length; i += 25) {
             const batch = ids.slice(i, i + 25);
             const data = await api('/tournaments?ids=' + batch.map(encodeURIComponent).join(','));
-            out.push(...(data.tournaments || []));
+            (data.tournaments || []).forEach(t => { cleanRecord(t); t._synced = true; t._base = t.updatedAt; out.push(t); });
         }
         return out;
     }
@@ -357,11 +422,16 @@ window.CloudSync = (() => {
         const byId = new Map(local.map(t => [t.id, t]));
         const remoteIds = new Set(remote.map(r => r.id));
 
+        const writer = canWrite();
         const need = remote
-            .filter(r => !deleted.has(r.id) && r.id !== open)
+            .filter(r => !deleted.has(r.id))
             .filter(r => {
                 const l = byId.get(r.id);
-                return !l || Date.parse(r.updated_at) > Date.parse(l.updatedAt || 0);
+                if (!l) return true;
+                if (l._synced) return r.updated_at !== l._base;
+                // Unsaved changes built on a database version are merged when they upload.
+                if (r.id === open || (writer && l._base)) return false;
+                return Date.parse(r.updated_at) > Date.parse(l.updatedAt || 0);
             })
             .map(r => r.id);
 
@@ -375,16 +445,21 @@ window.CloudSync = (() => {
         const fresh = need.length ? await fetchFull(need) : [];
 
         local = getSavedTournaments();
-        if (freshDatabase) local.forEach(t => { if (missing.some(m => m.id === t.id)) delete t._synced; });
+        if (freshDatabase) local.forEach(t => { if (missing.some(m => m.id === t.id)) { delete t._synced; delete t._base; } });
         else local = local.filter(t => !missing.some(m => m.id === t.id));
+        const reload = [];
         for (const rec of fresh) {
-            rec._synced = true;
             const i = local.findIndex(t => t.id === rec.id);
+            // Don't overwrite something changed here while downloading.
+            const was = byId.get(rec.id);
+            if (i >= 0 && was && local[i].updatedAt !== was.updatedAt) continue;
             if (i >= 0) local[i] = rec; else local.push(rec);
+            if (rec.id === open) reload.push(rec.id);
         }
         local.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) ||
                              String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
         writeLocal(local);
+        if (typeof window.reloadOpenTournament === 'function') reload.forEach(id => window.reloadOpenTournament(id));
         return true;
     }
 
@@ -445,7 +520,6 @@ window.CloudSync = (() => {
         try {
             const [rec] = await fetchFull([id]);
             if (!rec) return false;
-            rec._synced = true;
             const list = getSavedTournaments();
             const i = list.findIndex(t => t.id === id);
             if (i >= 0) list[i] = rec; else list.unshift(rec);

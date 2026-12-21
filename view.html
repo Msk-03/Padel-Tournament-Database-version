@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Live standings · Padel Center</title>
-  <meta name="theme-color" content="#f1f6f5" />
+  <meta name="theme-color" content="#F8FAFC" />
   <meta name="robots" content="noindex" />
   <link rel="icon" type="image/png" sizes="192x192" href="padel_app_icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -31,11 +31,12 @@
 <main class="view-main">
   <header class="view-top">
     <div class="brand"><svg class="brand-icon"><use href="#i-court"/></svg><span class="brand-name">Padel<b>Center</b></span></div>
-    <span class="view-badge">Live standings · read only</span>
+    <span class="view-top-end"><span class="view-badge">Live standings · read only</span><a class="view-badge view-tv" id="tv-link" href="#">TV mode</a></span>
   </header>
   <div id="view-root"><p class="pl-empty">Loading standings…</p></div>
   <p class="view-foot" id="view-foot"></p>
 </main>
+<script src="safe.js"></script>
 <script src="view.js"></script>
 </body>
 </html>

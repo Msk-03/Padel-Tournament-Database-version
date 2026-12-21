@@ -115,3 +115,7 @@ CREATE OR REPLACE VIEW player_career_stats AS
     JOIN tournament_entries e ON e.player_id = p.id
     JOIN tournaments t        ON t.id = e.tournament_id
    GROUP BY p.id, p.kind, p.display_name;
+
+-- v1.6: server receive time, used to sync photos and player details.
+ALTER TABLE player_photos ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('milliseconds', now());
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('milliseconds', now());

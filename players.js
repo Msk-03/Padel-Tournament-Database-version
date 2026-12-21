@@ -126,6 +126,10 @@ window.Players = (() => {
     const SIDE_LABEL = { left: 'Left side', right: 'Right side', both: 'Both sides' };
     const SIDE_SHORT = { left: 'L', right: 'R', both: 'L/R' };
 
+    // A database is connected but this device has no accepted key: nothing can be added or changed.
+    const viewOnly = () => !!window.CloudSync && CloudSync.state.api === 'up' && !CloudSync.canWrite();
+
+    let picked = '';   // the player the user chose (goes into the web address)
     function cardHtml(r, i, selected) {
         const prof = profileOf(r);
         const [first, last] = nameLines(r.name);
@@ -140,7 +144,7 @@ window.Players = (() => {
                     <div><dt>Titles</dt><dd class="pl-titles">${r.titles}</dd></div>
                     <div><dt>Diff</dt><dd>${signed(r.diff)}</dd></div>
                     <div><dt>Played</dt><dd>${r.played}</dd></div>
-                    <div><dt>Avg pts</dt><dd class="pl-avg">${r.avg.toFixed(1)}</dd></div>
+                    <div><dt>Avg pts</dt><dd class="pl-avg">${show(r.avg)}</dd></div>
                 </dl>
             </div>
             <span class="pl-num" aria-label="Position ${i + 1}">${i + 1}</span>
@@ -184,7 +188,7 @@ window.Players = (() => {
             </div>
             <div class="pl-bars">
                 ${bar('Win rate', r.winPct.toFixed(0) + '%', r.winPct, 'a', trend)}
-                ${bar('Avg points per match', r.avg.toFixed(1), (100 * r.avg) / bestAvg, 'b')}
+                ${bar('Avg points per match', show(r.avg), (100 * r.avg) / bestAvg, 'b')}
                 ${bar('Points won share', pointsShare.toFixed(0) + '%', pointsShare, 'c')}
                 ${bar('Podium rate', fin ? Math.round((100 * r.podiums) / fin) + '%' : '–', fin ? (100 * r.podiums) / fin : 0, 'd')}
                 ${bar('Title rate', fin ? Math.round((100 * r.titles) / fin) + '%' : '–', fin ? (100 * r.titles) / fin : 0, 'a')}
@@ -209,7 +213,7 @@ window.Players = (() => {
                 </fieldset>
                 <div class="pl-details-actions"><button type="button" class="btn btn-secondary btn-sm" data-details="cancel">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save side</button></div>
             </form>` : ''}
-            <div class="pl-photo-links">
+            <div class="pl-photo-links"${viewOnly() ? ' hidden' : ''}>
                 <button data-photo="set"><svg><use href="#i-camera"/></svg>${photoOf(r) ? 'Change photo' : 'Add photo'}</button>
                 ${photoOf(r) ? '<button data-photo="remove">Remove photo</button>' : ''}
                 ${ui.editing === r.key + ':nickname' ? '' : `<button data-details="nickname"><svg><use href="#i-record"/></svg>${prof && prof.nickname ? 'Edit nickname' : 'Add nickname'}</button>`}
@@ -690,7 +694,7 @@ window.Players = (() => {
             ui.sort = k;
             render();
         });
-        const toggle = card => { ui.open = ui.open === card.dataset.key && !wide.matches ? null : card.dataset.key; render(); };
+        const toggle = card => { ui.open = ui.open === card.dataset.key && !wide.matches ? null : card.dataset.key; picked = ui.open || ''; render(); window.dispatchEvent(new Event('padel:player-selected')); };
         const onClick = e => {
             const btn = e.target.closest('button[data-open]');
             if (btn) return openTournament(btn.dataset.open);
@@ -707,7 +711,7 @@ window.Players = (() => {
                 render();
                 return;
             }
-            if (e.target.closest('[data-close]')) { ui.open = null; if (!wide.matches) render(); return; }
+            if (e.target.closest('[data-close]')) { ui.open = null; picked = ''; if (!wide.matches) render(); window.dispatchEvent(new Event('padel:player-selected')); return; }
             if (e.target.closest('.pl-detail')) return;
             const card = e.target.closest('.pl-card');
             if (card) toggle(card);
@@ -764,5 +768,16 @@ window.Players = (() => {
     }
 
     init();
-    return { render, careerRows };
+    // Links to one player (#/players/<name>).
+
+    function open(key) {
+        ui.open = picked = key;
+        if (!compute().rows.some(r => r.key === key && r.played >= minMatches())) ui.group = 'all';
+        render();
+        const card = document.querySelector('.pl-card.open');
+        if (card && !wide.matches) card.scrollIntoView({ block: 'start' });
+    }
+    const selected = () => picked;
+
+    return { render, careerRows, open, selected };
 })();

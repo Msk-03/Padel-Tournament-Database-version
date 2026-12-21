@@ -3,6 +3,8 @@
 //   GET ?since=ISO-time      → only photos changed after that time (public)
 //   PUT { kind, key, data, updatedAt }  → add a photo (organiser key); replacing or removing an
 //                                         existing photo (data: null) needs the master key
+// `since` is compared with changed_at, the time the server received the change, so a photo added
+// offline and uploaded later still reaches every device.
 // A removed photo stays as a row with data = NULL so other devices learn about the removal.
 import { getSql, json, route, requireAuth, nameKey, HttpError } from './_lib/db.js';
 
@@ -11,9 +13,9 @@ const DATA_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 async function list(sql, since) {
   const rows = since
-    ? await sql`SELECT kind, name_key, data, updated_at FROM player_photos WHERE updated_at > ${since}::timestamptz`
-    : await sql`SELECT kind, name_key, data, updated_at FROM player_photos`;
-  return rows.map(r => ({ kind: r.kind, key: r.name_key, data: r.data, updated_at: new Date(r.updated_at).toISOString() }));
+    ? await sql`SELECT kind, name_key, data, updated_at, changed_at FROM player_photos WHERE changed_at > ${since}::timestamptz`
+    : await sql`SELECT kind, name_key, data, updated_at, changed_at FROM player_photos`;
+  return rows.map(r => ({ kind: r.kind, key: r.name_key, data: r.data, updated_at: new Date(r.updated_at).toISOString(), changed_at: new Date(r.changed_at).toISOString() }));
 }
 
 async function save(sql, request, role) {
@@ -36,7 +38,7 @@ async function save(sql, request, role) {
   const rows = await sql`
     INSERT INTO player_photos (kind, name_key, data, updated_at)
     VALUES (${kind}, ${key}, ${data}, ${ts}::timestamptz)
-    ON CONFLICT (kind, name_key) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at
+    ON CONFLICT (kind, name_key) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at, changed_at = date_trunc('milliseconds', now())
     WHERE player_photos.updated_at <= EXCLUDED.updated_at
     RETURNING name_key`;
   return { ok: true, stale: rows.length === 0 };

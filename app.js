@@ -163,7 +163,11 @@
         }
     });
 
+    // The number of players the user picked. More courts may raise the count for a while; going back
+    // to fewer courts restores the choice.
+    let chosenCount = null;
     function populateParticipantCountDropdown(desiredCount = null) {
+        if (desiredCount !== null) chosenCount = desiredCount;
         const fmt = document.getElementById('tournament-type').value;
         const courtCount = parseInt(document.getElementById('court-count').value) || 2;
         const countSelect = document.getElementById('participant-count');
@@ -173,7 +177,7 @@
         // Hybrid: 4 or 5 players per court (the 5th rests in turn), so at most 5 per court.
         const maxRange = fmt === 'hybrid' ? courtCount * 4 + 3 : (isTeam ? 16 : 32);
 
-        let currentVal = desiredCount !== null ? desiredCount : parseInt(countSelect.value);
+        let currentVal = desiredCount !== null ? desiredCount : (chosenCount ?? NaN);
         if (isNaN(currentVal) || currentVal < minRequired) {
             currentVal = minRequired;
         }
@@ -257,6 +261,7 @@
 
     function onParticipantCountChange() {
         const count = parseInt(document.getElementById('participant-count').value);
+        chosenCount = count;
         renderParticipantGrid(count, true);
     }
 
@@ -357,12 +362,9 @@
         return rankStandings(participants, format)[0];
     }
 
-    function autoSaveCurrentTournament() {
-        if (!tournamentId) return;
-        let list = getSavedTournaments();
+    function buildRecord() {
         const winner = getWinnerObject();
-
-        const record = {
+        return {
             id: tournamentId,
             name: tournamentName,
             date: tournamentDate,
@@ -396,8 +398,22 @@
             savedAt: savedAt,
             updatedAt: new Date().toISOString()
         };
+    }
 
+    // Actions taken since the last autosave. They are stored with the tournament until uploaded, so
+    // they can be replayed if another device saved first.
+    let opBuffer = [];
+    const logOp = op => opBuffer.push({ ...op, uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 7) });
+
+    function autoSaveCurrentTournament() {
+        if (!tournamentId || merging) return;
+        const list = getSavedTournaments();
+        const record = buildRecord();
         const existingIdx = list.findIndex(t => t.id === tournamentId);
+        const prev = existingIdx >= 0 ? list[existingIdx] : null;
+        if (prev && prev._base) record._base = prev._base;
+        const ops = [...(prev && prev._ops || []), ...opBuffer.splice(0)];
+        if (ops.length && window.CloudSync && CloudSync.hasKey()) record._ops = ops.slice(-200);
         if (existingIdx >= 0) {
             list[existingIdx] = record;
         } else {
@@ -409,7 +425,7 @@
     }
 
     function cleanParticipantName(str) {
-        return titleCaseName(str.replace(/^[#\d]+[\.\)\-\:\s]+\s*/, '').trim());
+        return titleCaseName(cleanText(str).replace(/^[#\d]+[\.\)\-\:\s]+\s*/, '').trim());
     }
 
     // Equal games (Americano formats): enough rounds that everyone plays, and rests, the same number of times.
@@ -1143,10 +1159,23 @@
     function submitCourt(court) {
         const m = flowQueue.find(x => x.status === 'playing' && x.court === court);
         if (!m) return;
-        const a = parseInt(document.getElementById(`flow-${court}-t1`).value), b = parseInt(document.getElementById(`flow-${court}-t2`).value);
-        if (isNaN(a) || isNaN(b)) { alert(`Enter both scores for court ${court}.`); return; }
+        const inA = document.getElementById(`flow-${court}-t1`), inB = document.getElementById(`flow-${court}-t2`);
+        const a = parseInt(inA.value), b = parseInt(inB.value);
+        if (isNaN(a) || isNaN(b)) { showFieldError(inA.closest('.court-block'), `Enter both scores for court ${court}.`); return; }
         const typed = flowTypedScores();
         delete typed[m.id];
+        applyCourtResult(m, a, b);
+        if (isTournamentFinished) return;
+        renderFlowLayout();
+        flowRestoreTyped(typed);
+        renderLeaderboard();
+        appendHistoryView();
+        autoSaveCurrentTournament();
+    }
+
+    function applyCourtResult(m, a, b) {
+        const court = m.court;
+        logOp({ t: 'court', key: matchKey(m), court, s1: a, s2: b });
         const next = flowPinOf(court);   // the match announced for this court
         m.status = 'done';
         m.score1 = a; m.score2 = b;
@@ -1161,25 +1190,21 @@
         }
         flowPins();
         flowRecompute();
-        renderFlowLayout();
-        flowRestoreTyped(typed);
-        renderLeaderboard();
-        appendHistoryView();
-        autoSaveCurrentTournament();
     }
 
     // Mark a player (or team) late, or arrived. A match on court with a late player that hasn't been
     // scored goes back into the bracket (played later); the court takes another match.
-    function setPlayerLate(id, late) {
+    function setPlayerLate(id, late, ask = true) {
         const name = nameOfId(id);
         if (late) {
             const onCourt = flowQueue.find(m => m.status === 'playing' && flowMatchIds(m).includes(id));
-            if (onCourt && !confirm(`${name} is on court ${onCourt.court}. Move that match to later and start another one on court ${onCourt.court}?`)) return;
+            if (ask && onCourt && !confirm(`${name} is on court ${onCourt.court}. Move that match to later and start another one on court ${onCourt.court}?`)) return;
             if (!lateIds.includes(id)) lateIds.push(id);
             if (onCourt) Object.assign(onCourt, { status: 'planned', court: null, no: null, round: null, slot: null, pinCourt: null });
         } else {
             lateIds = lateIds.filter(x => x !== id);
         }
+        logOp({ t: 'late', id, late });
         // Courts that are free now get first pick; "next on this court" is worked out again afterwards.
         flowQueue.forEach(m => { if (m.status === 'planned') m.pinCourt = null; });
         flowFill();
@@ -1195,6 +1220,7 @@
             if (m) { m.score1 = newScores[i][0]; m.score2 = newScores[i][1]; }
         });
         editingRound = null;
+        logOp({ t: 'edit', round, keys: log.matches.map(m => m.team1 + '|' + m.team2), scores: newScores });
         flowRefresh();
         return true;
     }
@@ -1238,9 +1264,8 @@
         format = document.getElementById('tournament-type').value;
         maxPoints = parseInt(document.getElementById('match-points').value);
         totalCourts = parseInt(document.getElementById('court-count').value);
-        tournamentName = document.getElementById('tournament-name').value.trim() || (`${formatTitleName(format)} - ${formatDisplayDate(new Date())}`);
+        tournamentName = cleanText(document.getElementById('tournament-name').value).trim() || (`${formatTitleName(format)} - ${formatDisplayDate(new Date())}`);
         tournamentDate = document.getElementById('tournament-date').value || new Date().toISOString().split('T')[0];
-        tournamentId = "tourney_" + Date.now();
         isTournamentFinished = false;
 
         const isTeam = isTeamFormat(format);
@@ -1248,18 +1273,20 @@
 
         if (names.length < minRequired) {
             const unit = isTeam ? "teams" : "players";
-            alert(`Configuration requires at least ${minRequired} ${unit} for ${totalCourts} court(s)!`);
+            showFieldError(document.getElementById('participant-grid'), `Enter at least ${minRequired} ${unit} for ${totalCourts} court(s).`);
             return;
         }
         if (format === 'hybrid' && names.length > totalCourts * 4 + 3) {
-            alert(`Hybrid allows up to 3 extra players: ${totalCourts * 4}–${totalCourts * 4 + 3} players for ${totalCourts} court(s).`);
+            showFieldError(document.getElementById('participant-grid'), `Hybrid allows up to 3 extra players: ${totalCourts * 4}–${totalCourts * 4 + 3} players for ${totalCourts} court(s).`);
             return;
         }
         if (new Set(names.map(n => n.toLowerCase())).size !== names.length) {
-            alert("Every player or team needs a different name.");
+            showFieldError(document.getElementById('participant-grid'), "Every player or team needs a different name.");
             return;
         }
 
+        tournamentId = "tourney_" + Date.now();
+        opBuffer = [];
         participants = names.map((name, idx) => ({ 
             id: idx,
             name: name, 
@@ -1332,6 +1359,7 @@
     }
 
     function launchTournamentScreen() {
+        rememberActive(tournamentId);
         document.getElementById('active-tourney-display-title').innerText = tournamentName;
         document.getElementById('active-tourney-display-format').innerText = format.toUpperCase().replace(/-/g, ' ');
         document.getElementById('active-tourney-display-date').innerText = tournamentDate;
@@ -1487,7 +1515,7 @@
         const mult = getCourtMultiplier(court);
         const played = p.roundsPlayed || 0;
         const own = played > 0 ? getRawPoints(p) / played : null;
-        const fmtNum = n => Math.round(n * 100) / 100;
+        const fmtNum = showPts;
         const multTxt = mult !== 1 ? ` × ${mult} (Court ${court} standing)` : '';
 
         let raw, source;
@@ -1819,7 +1847,7 @@
         if (!own.length) return null;
         const won = own.reduce((n, s) => n + s.won, 0) / own.length;
         const lost = own.reduce((n, s) => n + s.lost, 0) / own.length;
-        return { awarded: exactPts(won), conceded: exactPts(lost), note: `own challenge score ${Math.round(won * 100) / 100} pts` };
+        return { awarded: exactPts(won), conceded: exactPts(lost), note: `own challenge score ${showPts(won)} pts` };
     }
 
     // Pay anyone still waiting (e.g. the tournament ends between the two challenge rounds):
@@ -2192,6 +2220,7 @@
     }
 
     function triggerTournamentFinish(isAutoCompleted = false) {
+        if (!isAutoCompleted) logOp({ t: 'finish' });
         if (format === 'hybrid') { hybridSettlePending(); if (hybridState) hybridState.frozenPoints = null; }
         isTournamentFinished = true;
         lockPlayedRounds();
@@ -2199,7 +2228,7 @@
         renderLeaderboard();
         displayTournamentFinishedState();
         switchTab('leaderboard');
-        triggerVictoryCelebration();
+        if (!merging) triggerVictoryCelebration();
     }
 
     function displayTournamentFinishedState() {
@@ -2216,11 +2245,19 @@
                 <div class="champion-banner">
                     <h3>🏆 TOURNAMENT CHAMPION 🏆</h3>
                     <div class="champ-name">${winner.name}</div>
-                    <div class="champ-stats">${avgActual(winner).toFixed(1)} avg pts per match &nbsp;|&nbsp; Win ${Math.round(winRate(winner) * 100)}% &nbsp;|&nbsp; Diff: ${diffSign}${diff} &nbsp;|&nbsp; ${winner.wins}W - ${winner.ties}T - ${winner.losses}L</div>
+                    <div class="champ-stats">${showPts(avgActual(winner))} avg pts per match &nbsp;|&nbsp; Win ${Math.round(winRate(winner) * 100)}% &nbsp;|&nbsp; Diff: ${diffSign}${diff} &nbsp;|&nbsp; ${winner.wins}W - ${winner.ties}T - ${winner.losses}L</div>
+                    ${podiumHtml(rankStandings(participants, format))}
+                    <button class="btn btn-sm btn-lime" data-share-podium onclick="document.querySelector('[data-share=live]').click()"><svg><use href="#i-share"/></svg>Share podium</button>
                     <button class="btn btn-sm btn-glass" onclick="reopenTournament()"><svg><use href="#i-refresh"/></svg>Reopen &amp; keep playing</button>
                 </div>
             `;
         }
+    }
+
+    // Top three on steps: second, first, third.
+    function podiumHtml(ranked) {
+        const step = (p, n) => p ? `<div class="pod pod-${n}"><span class="pod-name">${p.name}</span><span class="pod-avg">${showPts(avgActual(p))} avg</span><b>${n}</b></div>` : '';
+        return `<div class="podium">${step(ranked[1], 2)}${step(ranked[0], 1)}${step(ranked[2], 3)}</div>`;
     }
 
     function triggerVictoryCelebration() {
@@ -2277,10 +2314,16 @@
             parseInt(document.getElementById('score-' + i + '-t1').value),
             parseInt(document.getElementById('score-' + i + '-t2').value)
         ]);
-        if (roundScores.some(([a, b]) => isNaN(a) || isNaN(b))) {
-            alert("Please fully enter match scores for all active courts!");
+        const missing = roundScores.findIndex(([a, b]) => isNaN(a) || isNaN(b));
+        if (missing >= 0) {
+            showFieldError(document.getElementById('score-' + missing + '-t1').closest('.court-block'), 'Enter the scores for every court.');
             return;
         }
+        applyRound(roundScores);
+    }
+
+    function applyRound(roundScores) {
+        logOp({ t: 'round', round: currentRound, keys: roundKeys(), scores: roundScores });
         applyRoundScores(roundScores);
 
         // Check if Americano formats have completed their full round-robin
@@ -2487,6 +2530,8 @@
         if (format === 'hybrid') hybridConform(keep.type);
 
         editingRound = null;
+        const edited = logs.get(round);
+        logOp({ t: 'edit', round, keys: edited.matches.map(m => m.team1 + '|' + m.team2), scores: newScores });
         document.getElementById('round-title').innerText = 'Round ' + currentRound;
         document.getElementById('multiplier-info').innerText = roundInfoText();
         renderRoundLayout();
@@ -2519,7 +2564,7 @@
             parseInt(document.getElementById(`edit-${round}-${i}-t1`).value),
             parseInt(document.getElementById(`edit-${round}-${i}-t2`).value)
         ]);
-        if (scores.some(([a, b]) => isNaN(a) || isNaN(b))) { alert('Enter both scores for every court.'); return; }
+        if (scores.some(([a, b]) => isNaN(a) || isNaN(b))) { showFieldError(document.getElementById(`edit-${round}-0-t1`).closest('.history-item'), 'Enter both scores for every court.'); return; }
         if (scores.every(([a, b], i) => a === log.matches[i].score1 && b === log.matches[i].score2)) { cancelEditRound(); return; }
         const later = lastPlayedRound() > round ? ` Rounds ${round + 1}–${lastPlayedRound()} keep their pairings; points, rest awards and standings are recalculated.` : '';
         if (!confirm(`Save the corrected scores for round ${round}?${later}`)) return;
@@ -2559,7 +2604,7 @@
                 <tr style="${rowStyle}">
                     <td><strong>${rankBadge}</strong></td>
                     <td><strong>${p.name}</strong>${boxBadge}</td>
-                    <td class="avg-col">${avgActual(p).toFixed(1)}</td>
+                    <td class="avg-col">${showPts(avgActual(p))}</td>
                     <td class="tot-col">${ptsCell(actualPts(p))}</td>
                     <td>${Math.round(winRate(p) * 100)}%</td>
                     ${thirdColumnCell(p, format, matchHistoryLog, hybridState)}
@@ -2695,6 +2740,7 @@
         savedAt = new Date().toISOString();
         editingRound = null;
         autoSaveCurrentTournament();
+        rememberActive(null);
         document.getElementById('tournament-screen').classList.add('hidden');
         document.getElementById('setup-screen').classList.remove('hidden');
         updateArchiveCountBadge();
@@ -2707,6 +2753,7 @@
         const everywhere = window.CloudSync && CloudSync.hasKey();
         if (!confirm(`Delete "${tournamentName}"? All its rounds and scores will be removed${everywhere ? ', also from the online database and player stats' : ''}. This cannot be undone.\n\nTo keep it, press Cancel and use "Save & exit" instead.`)) return;
         const id = tournamentId;
+        rememberActive(null);
         saveTournamentsToStorage(getSavedTournaments().filter(t => t.id !== id));
         if (window.CloudSync) CloudSync.queueDelete(id);
         tournamentId = '';
@@ -2782,20 +2829,12 @@
         }).join('');
     }
 
-    function resumeTournamentById(id, reopen = false) {
-        const list = getSavedTournaments();
-        const t = list.find(x => x.id === id);
-        if (!t) return;
+    const ACTIVE_KEY = 'padel_active_id';
+    const activeTournamentId = () => { try { return localStorage.getItem(ACTIVE_KEY); } catch (e) { return null; } };
+    function rememberActive(id) { try { id ? localStorage.setItem(ACTIVE_KEY, id) : localStorage.removeItem(ACTIVE_KEY); } catch (e) {} }
 
-        // Finished tournaments may be trimmed on this device to save space; fetch the full copy first.
-        if (t._slim) {
-            if (!window.CloudSync) return;
-            CloudSync.loadFull(id).then(ok => ok
-                ? resumeTournamentById(id, reopen)
-                : alert("This tournament's full data is in the online database. Connect to the internet to reopen it."));
-            return;
-        }
-
+    // Put a saved tournament into the engine (nothing is drawn).
+    function loadEngine(t) {
         tournamentId = t.id;
         tournamentName = t.name;
         tournamentDate = t.date;
@@ -2824,15 +2863,12 @@
         roundSnapshots = Array.isArray(t.roundSnapshots) ? t.roundSnapshots : [];
         editLockRound = t.editLockRound || 0;
         editingRound = null;
-        // Scores stay editable if the tournament is resumed within 15 minutes of being saved
-        // (or of its last change, if it was never explicitly saved); otherwise they are locked.
-        const lastSave = Date.parse(t.savedAt || t.updatedAt || 0) || 0;
-        const lockOnResume = !t.isFinished && Date.now() - lastSave > EDIT_WINDOW_MS;
-        savedAt = null;
-
         // Tournaments saved before raw scores were tracked: rebuild them as points minus earlier rest awards.
         participants.forEach(p => { p.rawPoints = getRawPoints(p, matchHistoryLog); });
+    }
 
+    // Draw the tournament that is in the engine.
+    function showEngine(t) {
         launchTournamentScreen();
 
         if (isTournamentFinished) {
@@ -2854,18 +2890,150 @@
                 generateRound();
             }
         }
+    }
+
+    // restore: the page was reloaded while this tournament was on screen (not a Save & exit).
+    function resumeTournamentById(id, reopen = false, restore = false) {
+        const list = getSavedTournaments();
+        const t = list.find(x => x.id === id);
+        if (!t) return;
+
+        // Finished tournaments may be trimmed on this device to save space; fetch the full copy first.
+        if (t._slim) {
+            if (!window.CloudSync) return;
+            CloudSync.loadFull(id).then(ok => ok
+                ? resumeTournamentById(id, reopen, restore)
+                : alert("This tournament's full data is in the online database. Connect to the internet to reopen it."));
+            return;
+        }
+
+        opBuffer = [];
+        loadEngine(t);
+        // Scores stay editable if the tournament is resumed within 15 minutes of being saved
+        // (or of its last change, if it was never explicitly saved); otherwise they are locked.
+        const lastSave = Date.parse(t.savedAt || t.updatedAt || 0) || 0;
+        const lockOnResume = !restore && !t.isFinished && Date.now() - lastSave > EDIT_WINDOW_MS;
+        savedAt = null;
+
+        showEngine(t);
 
         if (lockOnResume) { lockPlayedRounds(); autoSaveCurrentTournament(); }
         appendHistoryView();
         if (reopen && isTournamentFinished) reopenTournament();
     }
 
+    /* ---------- changes from other devices ---------- */
+    const matchKey = m => [[m.p1, m.p2], [m.p3, m.p4]].map(side => side.filter(Boolean).sort().join('&')).sort().join('|');
+    const roundKeys = () => roundActiveMatches.map(matchKey);
+    const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    let merging = false;
+
+    // Redo one action on the tournament in the engine. false = it no longer fits.
+    function replayOp(op) {
+        if (op.t === 'finish') { if (!isTournamentFinished) triggerTournamentFinish(false); return true; }
+        if (op.t === 'reopen') { if (isTournamentFinished) reopenTournament(false); return true; }
+        if (op.t === 'edit') {
+            const log = matchHistoryLog.find(r => r.round === op.round);
+            if (!log || !sameList(log.matches.map(m => m.team1 + '|' + m.team2), op.keys)) return false;
+            if (!canEditRound(op.round)) return false;
+            return editRoundScores(op.round, op.scores);
+        }
+        if (isTournamentFinished) return false;
+        if (op.t === 'late') { if (flowMode) setPlayerLate(op.id, op.late, false); return true; }
+        if (op.t === 'round') {
+            if (!flowMode && currentRound === op.round && sameList(roundKeys(), op.keys)) { applyRound(op.scores); return true; }
+            const log = matchHistoryLog.find(r => r.round === op.round);
+            return !!log && sameList(log.matches.map(m => [m.score1, m.score2]), op.scores);
+        }
+        if (op.t === 'court') {
+            if (!flowMode) return false;
+            const same = flowQueue.filter(m => matchKey(m) === op.key);
+            if (same.some(m => m.status === 'done' && m.score1 === op.s1 && m.score2 === op.s2)) return true;
+            let m = same.find(x => x.status === 'playing') || same.find(x => x.status === 'planned');
+            if (!m) return false;
+            if (m.status === 'planned') {
+                // It was played here: put it on its court; whatever was waiting there goes back.
+                const other = flowQueue.find(x => x.status === 'playing' && x.court === op.court);
+                if (other) Object.assign(other, { status: 'planned', court: null, no: null, round: null, slot: null, pinCourt: null });
+                if (flowMatchIds(m).some(id => busyIds().has(id))) return false;
+                flowStart(m, op.court);
+            }
+            applyCourtResult(m, op.s1, op.s2);
+            return true;
+        }
+        return true;
+    }
+
+    // Another device saved first: start from its copy and redo what was done here.
+    function mergeTournament(local, remote) {
+        const onScreen = tournamentId;
+        const ops = local._ops || [];
+        const base = remote.updatedAt;
+        let dropped = 0, record = remote;
+        if (ops.length) {
+            merging = true;
+            const active = activeTournamentId();
+            const kept = [];
+            opBuffer = [];
+            loadEngine(remote);
+            showEngine(remote);
+            ops.forEach(op => {
+                if (replayOp(op)) kept.push(op); else dropped++;
+                opBuffer = [];
+            });
+            record = buildRecord();
+            record._ops = kept;
+            merging = false;
+            rememberActive(active);
+        }
+        record._base = base;
+        record._synced = !(record._ops && record._ops.length);
+        if (ops.length) { const active = activeTournamentId(); restoreScreen(onScreen, local.id, record); rememberActive(active); }
+        return { record, dropped };
+    }
+
+    // After merging, put back whatever tournament was loaded before.
+    function restoreScreen(id, mergedId, mergedRecord) {
+        const t = id === mergedId ? mergedRecord : getSavedTournaments().find(x => x.id === id);
+        const screen = currentScreenId();
+        if (t) { loadEngine(t); showEngine(t); }
+        else { tournamentId = ''; participants = []; roundActiveMatches = []; matchHistoryLog = []; flowQueue = []; flowMode = false; }
+        showOnly(screen);
+    }
+
+    const SCREEN_IDS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
+    const currentScreenId = () => SCREEN_IDS.find(x => !document.getElementById(x).classList.contains('hidden')) || 'setup-screen';
+    const showOnly = id => SCREEN_IDS.forEach(x => document.getElementById(x).classList.toggle('hidden', x !== id));
+
+    // The open tournament changed in storage (another device): redraw it, keeping typed scores.
+    function reloadOpenTournament(id) {
+        if (id !== tournamentId || currentScreenId() !== 'tournament-screen') return;
+        const t = getSavedTournaments().find(x => x.id === id);
+        if (!t || t._slim) return;
+        const blocks = () => [...document.querySelectorAll('#courts-container .court-block')].map(el => ({
+            key: [...el.querySelectorAll('.team-names')].map(n => n.textContent.trim()).join('|'),
+            inputs: [...el.querySelectorAll('.score-input')]
+        }));
+        const typed = new Map(blocks().filter(b => b.inputs.some(i => i.value !== '')).map(b => [b.key, b.inputs.map(i => i.value)]));
+        const tab = document.querySelector('#tournament-screen .tab-btn.active');
+        const y = window.scrollY, was = isTournamentFinished;
+        loadEngine(t);
+        showEngine(t);
+        appendHistoryView();
+        if (tab && was === isTournamentFinished) switchTab(tab.id.replace('tab-', ''));
+        blocks().forEach(b => { const v = typed.get(b.key); if (v) b.inputs.forEach((i, n) => { i.value = v[n]; }); });
+        window.scrollTo(0, y);
+    }
+    window.mergeTournament = mergeTournament;
+    window.reloadOpenTournament = reloadOpenTournament;
+
     // Finished tournaments can be reopened: the champion is cleared and play continues with the
     // next round. Finishing again crowns the leader at that point.
-    function reopenTournament() {
+    function reopenTournament(ask = true) {
         if (!isTournamentFinished) return;
-        if (!confirm("Reopen this tournament and keep playing? Scores so far are kept, and the champion is decided again when you finish.")) return;
+        if (ask !== false && !confirm("Reopen this tournament and keep playing? Scores so far are kept, and the champion is decided again when you finish.")) return;
         isTournamentFinished = false;
+        logOp({ t: 'reopen' });
         if (format === 'americano' || format === 'team-americano') playingExtraRounds = true;
         // Extra rounds after a court-by-court tournament are played round by round.
         if (flowMode) { flowMode = false; roundActiveMatches = []; sittingOutThisRound = []; document.getElementById('round-active-container').classList.remove('flow-on'); }
@@ -2898,6 +3066,7 @@
         if (!confirm(msg)) return;
         let list = getSavedTournaments();
         list = list.filter(t => t.id !== id);
+        if (id === activeTournamentId()) rememberActive(null);
         saveTournamentsToStorage(list);
         if (window.CloudSync) CloudSync.queueDelete(id);
         renderSavedTournamentsList();
@@ -2929,7 +3098,7 @@
                 <tr style="${isWinner ? 'background: var(--gold-row);' : ''}">
                     <td><strong>${isWinner ? '👑 #1' : `#${idx + 1}`}</strong></td>
                     <td><strong>${p.name}</strong>${boxBadge}</td>
-                    <td class="avg-col">${avgActual(p).toFixed(1)}</td>
+                    <td class="avg-col">${showPts(avgActual(p))}</td>
                     <td class="tot-col">${ptsCell(actualPts(p))}</td>
                     <td>${Math.round(winRate(p) * 100)}%</td>
                     ${thirdColumnCell(p, t.format, t.matchHistory, t.hybridState)}

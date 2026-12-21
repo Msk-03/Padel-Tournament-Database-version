@@ -8,13 +8,13 @@ window.Recorder = (() => {
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const num = v => { const n = parseFloat(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
     const whole = v => Math.floor(num(v));
-    const show = n => Math.round(n * 100) / 100;
+    const show = n => Math.round(Math.round((Number(n) || 0) * 10000) / 10000);
     let rows = [];   // { name, won, lost, w, t, l, lostManual }
     const maxPts = () => parseInt($('rec-points').value) || 16;
 
     // Points lost are worked out from points won: every match is played to the max points, so
     // lost = matches played (W + T + L) × max points − points won. Typing a value in "Pts lost"
-    // yourself switches this off for that row (e.g. for Super Mexicano tables with multipliers).
+    // yourself switches this off for that row (e.g. for matches that stopped early).
     function autoLost(r) {
         if (r.lostManual) return;
         const played = whole(r.w) + whole(r.t) + whole(r.l);
@@ -57,7 +57,7 @@ window.Recorder = (() => {
         $('rec-body').innerHTML = rows.map((r, i) => `
             <tr data-i="${i}">
                 <td class="rec-n">${i + 1}</td>
-                <td><input class="rec-in rec-name" data-f="name" value="${esc(r.name)}" placeholder="${team ? 'Team ' : 'Player '}${i + 1}" aria-label="Name ${i + 1}"></td>
+                <td><input type="text" class="rec-in rec-name" data-f="name" value="${esc(r.name)}" placeholder="${team ? 'Team ' : 'Player '}${i + 1}" aria-label="Name ${i + 1}"></td>
                 <td><input class="rec-in rec-sm" data-f="w" type="number" min="0" step="1" inputmode="numeric" value="${esc(r.w)}" aria-label="Wins ${i + 1}"></td>
                 <td><input class="rec-in rec-sm" data-f="t" type="number" min="0" step="1" inputmode="numeric" value="${esc(r.t)}" aria-label="Ties ${i + 1}"></td>
                 <td><input class="rec-in rec-sm" data-f="l" type="number" min="0" step="1" inputmode="numeric" value="${esc(r.l)}" aria-label="Losses ${i + 1}"></td>
@@ -76,29 +76,51 @@ window.Recorder = (() => {
             .sort(standingsComparator('recorded'));
     }
 
+    // Everything that would make the table impossible, as sentences.
+    function checks() {
+        const problems = [], names = rows.map(r => titleCaseName(r.name).toLowerCase()).filter(Boolean);
+        const dup = names.find((n, i) => names.indexOf(n) !== i);
+        if (dup) problems.push(`Two entries are called “${titleCaseName(dup)}”. Every name must be different.`);
+        const date = $('rec-date').value;
+        if (date && date > today()) problems.push('The date is in the future. This page is for tournaments already played.');
+        // Table points are match points (court multipliers only affect pairing), and the two sides of
+        // a match share the max points. So in every format: won + lost <= matches x max points.
+        rows.forEach((r, i) => {
+            const who = titleCaseName(r.name) || `Row ${i + 1}`;
+            const played = whole(r.w) + whole(r.t) + whole(r.l);
+            const limit = played * maxPts();
+            const count = `${played} ${played === 1 ? 'match' : 'matches'}`;
+            if (played > 200) problems.push(`${who}: ${count} in one tournament is not possible.`);
+            else if (r.won !== '' && num(r.won) > limit) problems.push(`${who}: ${count} of ${maxPts()} points allow at most ${limit} points won.`);
+            else if (r.lost !== '' && num(r.lost) > limit) problems.push(`${who}: ${count} of ${maxPts()} points allow at most ${limit} points lost.`);
+            else if (num(r.won) + num(r.lost) > limit) problems.push(`${who}: points won and lost add up to more than ${limit} (${count} of ${maxPts()} points).`);
+        });
+        return problems;
+    }
+    const problemList = problems => problems.length ? `<div class="field-error" role="alert">${problems.map(p => `<div>${esc(p)}</div>`).join('')}</div>` : '';
+
     function preview() {
         const list = standings();
         if (!list.length) { $('rec-preview').innerHTML = '<p class="helper-text">The standings appear here as you fill in the table.</p>'; return; }
-        $('rec-preview').innerHTML = `
+        const problems = checks();
+        $('rec-preview').innerHTML = problemList(problems) + (problems.length ? '' : `
             <p class="rec-winner">🏆 Winner: <strong>${esc(list[0].name)}</strong></p>
-            <ol class="rec-standings">${list.map(p => `<li><span>${esc(p.name)}</span><span>${avgActual(p).toFixed(1)} avg · ${show(p.points)} pts · ${p.wins}W ${p.ties}T ${p.losses}L</span></li>`).join('')}</ol>`;
+            <ol class="rec-standings">${list.map(p => `<li><span>${esc(p.name)}</span><span>${show(avgActual(p))} avg · ${show(p.points)} pts · ${p.wins}W ${p.ties}T ${p.losses}L</span></li>`).join('')}</ol>`);
     }
 
     function save() {
-        const name = $('rec-name').value.trim();
+        const name = cleanText($('rec-name').value).trim();
         const date = $('rec-date').value;
         const format = $('rec-format').value;
         const problems = [];
         if (!name) problems.push('Give the tournament a name.');
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) problems.push('Choose the date it was played.');
-        else if (date > today()) problems.push('The date is in the future. This page is for tournaments already played.');
-        rows.forEach(r => { r.name = titleCaseName(r.name); });
+        rows.forEach(r => { r.name = titleCaseName(cleanText(r.name)); });
         const names = rows.map(r => r.name);
         if (names.some(n => !n)) problems.push(`Fill in every ${isTeam() ? 'team' : 'player'} name (or lower the number).`);
-        const lower = names.filter(Boolean).map(n => n.toLowerCase());
-        if (new Set(lower).size !== lower.length) problems.push('Every name must be different.');
+        problems.push(...checks());
         if (rows.some(r => r.won === '' || r.lost === '')) problems.push('Enter wins/ties/losses and points won for everyone (0 is fine), so points lost can be worked out.');
-        if (problems.length) { alert(problems.join('\n')); return; }
+        if (problems.length) { $('rec-preview').innerHTML = problemList(problems); $('rec-preview').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
 
         const list = standings();
         const participants = rows.map((r, i) => {
@@ -160,7 +182,7 @@ window.Recorder = (() => {
         $('rec-format').addEventListener('change', () => { fillCount(true); defaultName(); });
         $('rec-courts').addEventListener('change', () => fillCount(true));
         $('rec-count').addEventListener('change', () => resize(parseInt($('rec-count').value)));
-        $('rec-date').addEventListener('change', defaultName);
+        $('rec-date').addEventListener('change', () => { defaultName(); preview(); });
         $('rec-name').addEventListener('input', () => { $('rec-name').dataset.touched = '1'; });
         $('rec-body').addEventListener('input', e => {
             const input = e.target.closest('.rec-in');

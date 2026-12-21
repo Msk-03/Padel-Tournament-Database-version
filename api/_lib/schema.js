@@ -87,6 +87,11 @@ export const SCHEMA = [
     PRIMARY KEY (kind, name_key)
   )`,
 
+  // v1.6: when the server received a photo or detail; devices download everything changed since
+  // their last visit by this time. Existing rows get "now", so every device fetches them once.
+  `ALTER TABLE player_photos ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('milliseconds', now())`,
+  `ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('milliseconds', now())`,
+
   // Upgrade for databases created by earlier versions, whose point columns were whole
   // numbers (v1.1) or limited to 2 decimal places (v1.2.3). They become exact NUMERIC
   // columns; existing values are kept. The view depends on these columns, so it is

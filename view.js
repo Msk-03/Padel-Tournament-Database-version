@@ -10,6 +10,17 @@
     const keyOf = s => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
     const title = s => String(s || '').trim().replace(/(^|[\s&\-'(/])(\p{Ll})/gu, (m, a, b) => a + b.toLocaleUpperCase());
     let photos = {}, lastStamp = '', timer = null, current = null;
+    // TV mode (&tv=1): courts and standings side by side, large, for a screen at the club.
+    const tv = new URLSearchParams(location.search).get('tv') === '1';
+    document.body.classList.toggle('tv', tv);
+    const tvLink = $('tv-link');
+    if (tvLink) {
+        const u = new URL(location.href);
+        if (tv) u.searchParams.delete('tv'); else u.searchParams.set('tv', '1');
+        tvLink.href = u.href;
+        tvLink.textContent = tv ? 'Exit TV mode' : 'TV mode';
+        tvLink.hidden = !id;
+    }
     let tab = new URLSearchParams(location.search).get('v') === 'history' ? 'history' : 'standings';
     let filterKey = keyOf(new URLSearchParams(location.search).get('p') || '');   // match history: one player's / team's matches
     const act = p => (typeof p.rawPoints === 'number' ? p.rawPoints : (p.points || 0));
@@ -55,7 +66,7 @@
             summary = `<div class="vh-sum">
                 ${avatar(who, team ? 'team' : 'player')}<b>${esc(title(who))}</b>
                 <span><small>Played</small>${played(p)}</span><span><small>W-T-L</small>${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</span>
-                <span><small>Total pts</small>${show(act(p))}</span><span><small>Avg</small>${avg(p).toFixed(1)}</span>
+                <span><small>Total pts</small>${show(act(p))}</span><span><small>Avg</small>${show(avg(p))}</span>
                 <span><small>Diff</small>${d > 0 ? '+' : ''}${d}</span></div>`;
         }
         const rounds = log.map(r => {
@@ -120,25 +131,27 @@
             </div>
             ${t.isFinished && leader ? `<div class="view-champ">${avatar(leader.name, kind)}<div><small>Champion</small><b>${esc(title(leader.name))}</b></div></div>` : ''}
           </div>
+          ${t.isFinished && list.length ? `<div class="view-podium">${[1, 0, 2].filter(i => list[i]).map(i =>
+              `<div class="pod pod-${i + 1}"><span class="pod-name">${esc(title(list[i].name))}</span><span class="pod-avg">${show(avg(list[i]))} avg</span><b>${i + 1}</b></div>`).join('')}</div>` : ''}
           <div class="match-center">
             <div class="mc-head"><h2 class="panel-title">Match center</h2>${t.isFinished ? '' : `<span class="chip chip-green">● Round ${t.currentRound || 1}</span>`}</div>
             <div class="tabs view-tabs">
               <button class="tab-btn${tab === 'standings' ? ' active' : ''}" data-tab="standings">Standings</button>
               <button class="tab-btn${tab === 'history' ? ' active' : ''}" data-tab="history">Match history</button>
             </div>
-            <div class="view-pane"${tab === 'standings' ? '' : ' hidden'}>
+            <div class="view-pane view-standings"${tv || tab === 'standings' ? '' : ' hidden'}>
             <div class="table-responsive"><table class="leaderboard-table view-table">
               <thead><tr><th>#</th><th>${team ? 'Team' : 'Player'}</th><th>Avg</th><th title="All points scored in the matches played">Total pts</th><th>Win %</th><th>Diff</th><th class="vt-wide">W-T-L</th><th class="vt-wide">Played</th></tr></thead>
               <tbody>${list.map((p, i) => {
                   const diff = show(act(p)) - show(lost(p));
                   return `<tr class="${i === 0 ? 'view-lead' : ''}"><td><strong>${i === 0 ? '👑' : i + 1}</strong></td>
                     <td><button class="view-name vh-pick" data-k="${esc(keyOf(p.name))}" title="Show their matches">${avatar(p.name, kind)}<strong>${esc(title(p.name))}</strong></button></td>
-                    <td><strong>${avg(p).toFixed(1)}</strong></td><td>${show(act(p))}</td><td>${Math.round(win(p) * 100)}%</td><td style="color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'}">${diff > 0 ? '+' : ''}${diff}</td>
+                    <td><strong>${show(avg(p))}</strong></td><td>${show(act(p))}</td><td>${Math.round(win(p) * 100)}%</td><td style="color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'}">${diff > 0 ? '+' : ''}${diff}</td>
                     <td class="vt-wide">${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</td><td class="vt-wide">${p.roundsPlayed || 0}</td></tr>`;
               }).join('')}</tbody>
             </table></div>
             </div>
-            <div class="view-pane"${tab === 'history' ? '' : ' hidden'}>
+            <div class="view-pane view-matches"${tv || tab === 'history' ? '' : ' hidden'}>
             ${onCourt.length ? `<h3 class="vh-title vh-now">On court now</h3>
               <div class="view-courts">${onCourt.map(m => `<div class="view-court"><span class="court-id"><small>COURT</small><b>${String(m.courtNum).padStart(2, '0')}</b></span>
                 <span class="view-teams"><span>${side(m.p1, m.p2)}</span><em>vs</em><span>${side(m.p3, m.p4)}</span></span></div>`).join('')}</div>
@@ -164,11 +177,11 @@
             const res = await fetch('api/tournaments?ids=' + encodeURIComponent(id), { cache: 'no-store' });
             if (!res.ok) throw new Error(res.status);
             const data = await res.json();
-            const t = (data.tournaments || [])[0];
+            const t = cleanRecord((data.tournaments || [])[0]);
             if (!t) { $('view-root').innerHTML = '<p class="pl-empty">This tournament isn’t in the online database (yet). If it has just started, try again in a minute.</p>'; schedule(30000); return; }
             if (t.updatedAt !== lastStamp) { lastStamp = t.updatedAt; render(t); }
             $('view-foot').textContent = (t.isFinished ? 'Final standings.' : 'Updates automatically every 20 seconds.') + ` Last change ${new Date(t.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
-            if (!t.isFinished) schedule(20000);
+            if (!t.isFinished) schedule(tv ? 10000 : 20000);
         } catch (e) {
             $('view-foot').textContent = 'Can’t reach the standings right now. Retrying…';
             schedule(30000);

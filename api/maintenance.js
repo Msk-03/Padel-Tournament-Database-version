@@ -6,10 +6,34 @@
 //   GET              → purge if over the size limit
 //   GET ?force=1     → purge now whatever the size (master key only)
 //   GET ?dry=1       → only report what would be removed
-import { getSql, json, route, roleOf, HttpError } from './_lib/db.js';
+import { getSql, json, route, roleOf, rankParticipants, nameKey, HttpError } from './_lib/db.js';
 
 const HEAVY = ['matchHistory', 'fullPrecomputedSchedule', 'partnerCountMatrix', 'lastPartnerRound', 'teamOpponentCount',
                'lastTeamOpponentRound', 'roundActiveMatches', 'sittingOutThisRound', 'beatTheBoxPositions', 'roundSnapshots', 'flowQueue'];
+
+// Keeps the stored final ranks and winners in the same order as the app's tables (this also
+// corrects tournaments saved before v1.6). Only rows that differ are written.
+async function rerank(sql) {
+  const rows = await sql`SELECT id, format, is_finished, winner, state->'participants' AS participants FROM tournaments`;
+  let fixed = 0;
+  for (const t of rows) {
+    const people = (typeof t.participants === 'string' ? JSON.parse(t.participants) : t.participants) || [];
+    const seen = new Set(), ranks = [];
+    rankParticipants(people, t.format).forEach((p, i) => {
+      const key = nameKey(p.name);
+      if (!seen.has(key)) { seen.add(key); ranks.push({ key, rank: i + 1, name: String(p.name).trim() }); }
+    });
+    const changed = await sql`
+      UPDATE tournament_entries e SET final_rank = r.rank
+        FROM jsonb_to_recordset(${JSON.stringify(ranks)}::jsonb) AS r(key text, rank int), players p
+       WHERE e.tournament_id = ${t.id} AND p.id = e.player_id AND p.name_key = r.key AND e.final_rank <> r.rank
+      RETURNING e.player_id`;
+    const winner = t.is_finished && ranks[0] ? ranks[0].name : null;
+    if (winner !== t.winner) await sql`UPDATE tournaments SET winner = ${winner} WHERE id = ${t.id}`;
+    if (changed.length || winner !== t.winner) fixed++;
+  }
+  return fixed;
+}
 
 function allowed(request) {
   const secret = process.env.CRON_SECRET;
@@ -34,6 +58,7 @@ export default {
     const limitMb = Math.max(10, parseInt(process.env.PURGE_AT_MB, 10) || 300);
 
     const sql = await getSql();
+    const reranked = dry ? 0 : await rerank(sql);
     const [{ bytes }] = await sql`SELECT pg_database_size(current_database())::bigint AS bytes`;
     const sizeMb = Math.round(Number(bytes) / 1048576);
     const over = sizeMb >= limitMb;
@@ -47,7 +72,7 @@ export default {
     const ids = candidates.map(r => r.id);
 
     if (dry || (!over && !force) || ids.length === 0) {
-      return json({ ok: true, sizeMb, limitMb, days, wouldPurge: ids.length, purged: 0, reason: dry ? 'dry run' : (!over && !force) ? 'under the size limit' : 'nothing to purge' });
+      return json({ ok: true, reranked, sizeMb, limitMb, days, wouldPurge: ids.length, purged: 0, reason: dry ? 'dry run' : (!over && !force) ? 'under the size limit' : 'nothing to purge' });
     }
 
     const idsJson = JSON.stringify(ids);
@@ -56,9 +81,9 @@ export default {
       sql`DELETE FROM matches WHERE tournament_id IN (SELECT jsonb_array_elements_text(${idsJson}::jsonb))`,
       sql`UPDATE tournaments
              SET state = (state - ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(HEAVY)}::jsonb))) || jsonb_build_object('matchHistory', '[]'::jsonb, 'historyPurgedAt', now()),
-                 updated_at = now()
+                 updated_at = date_trunc('milliseconds', now())
            WHERE id IN (SELECT jsonb_array_elements_text(${idsJson}::jsonb))`
     ]);
-    return json({ ok: true, sizeMb, limitMb, days, purged: ids.length });
+    return json({ ok: true, reranked, sizeMb, limitMb, days, purged: ids.length });
   })
 };

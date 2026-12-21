@@ -4,10 +4,10 @@
 //   PUT  {record}      → create or update one tournament (organiser key; removing matches or
 //                        players from a saved tournament needs the master key)
 //   DELETE ?id=x       → delete one tournament and its results (master key)
-import { getSql, json, route, requireAuth, requireMaster, normalizeRecord, isValidId, nameKey, HttpError } from './_lib/db.js';
+import { getSql, json, route, requireAuth, requireMaster, normalizeRecord, standingsFollowMatches, isValidId, nameKey, HttpError } from './_lib/db.js';
 
 const MAX_BODY = 3_000_000;
-const LOCAL_FIELDS = ['_synced', '_slim'];
+const LOCAL_FIELDS = ['_synced', '_slim', '_base', '_ops', 'baseVersion'];
 
 async function list(sql) {
   const rows = await sql`
@@ -22,10 +22,26 @@ async function getMany(sql, idsParam) {
   const ids = [...new Set(idsParam.split(',').map(s => s.trim()).filter(Boolean))];
   if (ids.length === 0 || ids.length > 25 || !ids.every(isValidId)) throw new HttpError(400, 'Pass 1–25 valid ids.');
   const rows = await sql`
-    SELECT state FROM tournaments
+    SELECT state, updated_at FROM tournaments
      WHERE id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
-  return rows.map(r => (typeof r.state === 'string' ? JSON.parse(r.state) : r.state));
+  return rows.map(versioned);
 }
+
+// The saved record, stamped with the version the database holds.
+function versioned(row) {
+  const state = typeof row.state === 'string' ? JSON.parse(row.state) : row.state;
+  return globalThis.cleanRecord({ ...state, updatedAt: new Date(row.updated_at).toISOString() });
+}
+
+async function current(sql, id) {
+  const [row] = await sql`
+    SELECT state, updated_at, is_finished,
+           (SELECT count(*)::int FROM matches WHERE tournament_id = ${id}) AS match_count
+      FROM tournaments WHERE id = ${id}`;
+  return row ? { ...row, record: versioned(row), updated: new Date(row.updated_at).toISOString() } : null;
+}
+
+const conflict = cur => json({ error: 'This tournament was changed on another device.', current: cur.record }, 409);
 
 async function save(sql, request, role) {
   const length = Number(request.headers.get('content-length') || 0);
@@ -33,31 +49,38 @@ async function save(sql, request, role) {
   let record;
   try { record = await request.json(); } catch { throw new HttpError(400, 'Body must be JSON.'); }
 
+  globalThis.cleanRecord(record);
   const { tournament: t, kind, entries, matches } = normalizeRecord(record);
+  // baseVersion: the database version this device built its changes on.
+  const base = typeof record.baseVersion === 'string' ? record.baseVersion : null;
+
+  const cur = await current(sql, t.id);
+  if (cur && base && cur.updated !== base && cur.updated !== t.updatedAt) return conflict(cur);
+  if (cur && !base && new Date(cur.updated_at) > new Date(t.updatedAt)) return { ok: true, id: t.id, stale: true };
 
   // The organiser key may add to a saved tournament but not take anything away.
   if (role !== 'master') {
-    const [cur] = await sql`
-      SELECT (SELECT count(*)::int FROM matches WHERE tournament_id = ${t.id}) AS match_count,
-             state->'participants' AS participants, coalesce((state->>'editLockRound')::int, 0) AS lock_round, is_finished, updated_at
-        FROM tournaments WHERE id = ${t.id}`;
-    if (cur && new Date(cur.updated_at) <= new Date(t.updatedAt)) {
-      const before = (typeof cur.participants === 'string' ? JSON.parse(cur.participants) : cur.participants) || [];
+    const saved = cur ? cur.record : null;
+    if (saved) {
       const now = new Set(entries.map(e => e.key));
       if (matches.length < cur.match_count) throw new HttpError(403, 'Only the master key can delete matches from a saved tournament.');
-      if (before.some(p => p && p.name && !now.has(nameKey(p.name)))) throw new HttpError(403, 'Only the master key can remove or rename players in a saved tournament.');
+      if ((saved.participants || []).some(p => p && p.name && !now.has(nameKey(p.name)))) throw new HttpError(403, 'Only the master key can remove or rename players in a saved tournament.');
       // Scores of locked rounds (saved and resumed later, or finished) can't be changed.
-      if ((Number(record.editLockRound) || 0) < cur.lock_round) throw new HttpError(403, 'Only the master key can unlock saved scores.');
-      const lock = cur.is_finished ? 1e6 : cur.lock_round;   // a finished tournament's scores are all locked
+      const lockRound = Number(saved.editLockRound) || 0;
+      if ((Number(record.editLockRound) || 0) < lockRound) throw new HttpError(403, 'Only the master key can unlock saved scores.');
+      const lock = cur.is_finished ? 1e6 : lockRound;   // a finished tournament's scores are all locked
       if (lock > 0) {
-        const saved = await sql`SELECT round, court, score1, score2 FROM matches WHERE tournament_id = ${t.id} AND round <= ${lock}`;
+        const old = await sql`SELECT round, court, score1, score2 FROM matches WHERE tournament_id = ${t.id} AND round <= ${lock}`;
         const incoming = new Map(matches.map(m => [`${m.round}:${m.court}`, m]));
-        if (saved.some(m => { const n = incoming.get(`${m.round}:${m.court}`); return !n || n.score1 !== m.score1 || n.score2 !== m.score2; })) {
+        if (old.some(m => { const n = incoming.get(`${m.round}:${m.court}`); return !n || n.score1 !== m.score1 || n.score2 !== m.score2; })) {
           throw new HttpError(403, 'Saved scores are locked. Only the master key can change them.');
         }
       }
     }
+    if (!standingsFollowMatches(record, saved)) throw new HttpError(403, 'The standings do not match the match scores. Only the master key can change them directly.');
   }
+  // Write only if the database still holds the version checked above.
+  const expected = cur ? cur.updated : t.updatedAt;
   const state = { ...record };
   LOCAL_FIELDS.forEach(f => delete state[f]);
 
@@ -80,7 +103,7 @@ async function save(sql, request, role) {
         max_points = EXCLUDED.max_points, courts = EXCLUDED.courts, rounds_played = EXCLUDED.rounds_played,
         participant_count = EXCLUDED.participant_count, is_finished = EXCLUDED.is_finished,
         winner = EXCLUDED.winner, state = EXCLUDED.state, updated_at = EXCLUDED.updated_at
-      WHERE tournaments.updated_at <= EXCLUDED.updated_at
+      WHERE date_trunc('milliseconds', tournaments.updated_at) = ${expected}::timestamptz
       RETURNING id`,
     sql`
       INSERT INTO players (kind, name_key, display_name)
@@ -114,9 +137,13 @@ async function save(sql, request, role) {
        WHERE EXISTS (SELECT 1 FROM tournaments WHERE id = ${t.id} AND updated_at = ${ts}::timestamptz)`
   ]);
 
-  // `stale: true` means the database already holds a newer copy; the app will
-  // download that copy on its next sync instead.
-  return { ok: true, id: t.id, stale: upserted.length === 0 };
+  // Someone else saved in between.
+  if (upserted.length === 0) {
+    const latest = await current(sql, t.id);
+    if (base && latest) return conflict(latest);
+    return { ok: true, id: t.id, stale: true };
+  }
+  return { ok: true, id: t.id, stale: false };
 }
 
 async function remove(sql, url) {
@@ -136,8 +163,11 @@ export default {
         return json(ids ? { tournaments: await getMany(sql, ids) } : { tournaments: await list(sql) });
       }
       case 'PUT':
-      case 'POST':
-        return json(await save(await getSql(), request, requireAuth(request)));
+      case 'POST': {
+        const role = requireAuth(request);
+        const result = await save(await getSql(), request, role);
+        return result instanceof Response ? result : json(result);
+      }
       case 'DELETE':
         requireMaster(request);
         return json(await remove(await getSql(), url));

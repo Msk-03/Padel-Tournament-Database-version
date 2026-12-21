@@ -26,7 +26,7 @@
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem('padel_theme', t); } catch (e) {}
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = t === 'dark' ? '#0e1d20' : '#f1f6f5';
+    if (meta) meta.content = t === 'dark' ? '#0B1220' : '#F8FAFC';
   }
   document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.themeSet)));
   $('themeBtnMobile').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
@@ -44,8 +44,10 @@
       ['Completed', done, done ? 'champions crowned' : 'none yet', 'trophy'],
       ['Live round', live ? currentRound : '–', live ? esc(tournamentName) : 'no live event', 'court', live]
     ];
+    // Placeholders while the first download is still running on a device with nothing saved.
+    const loading = !list.length && window.CloudSync && CloudSync.state.api === 'checking';
     $('summary').innerHTML = tiles.map(([l, v, n, ic, up]) =>
-      `<div class="sum-tile"><span>${l}</span><strong>${v}</strong><small${up ? ' class="up"' : ''}>${n}</small><i class="sum-icon">${icon(ic)}</i></div>`).join('');
+      `<div class="sum-tile"><span>${l}</span><strong${loading ? ' class="loading" aria-label="Loading"' : ''}>${loading ? '0' : v}</strong><small${up ? ' class="up"' : ''}>${n}</small><i class="sum-icon">${icon(ic)}</i></div>`).join('');
     $('navArchiveCount').textContent = list.length;
   }
 
@@ -98,6 +100,13 @@
   /* ----- header + nav state ----- */
   function sync() {
     const cur = current(), nav = NAV_OF[cur], live = hasLive() && !isTournamentFinished;
+    // Matches come first: the summary cards show only on the home and archive pages.
+    $('summary').hidden = cur !== 'setup-screen' && cur !== 'vault-screen';
+    document.querySelectorAll('.tabbar button[data-nav]').forEach(b => {
+      b.classList.toggle('active', b.dataset.nav === nav);
+      if (b.dataset.nav === 'live') b.disabled = !hasLive();
+    });
+    syncControls();
     document.querySelectorAll('.nav-item[data-nav]').forEach(b => {
       const on = b.dataset.nav === nav;
       b.classList.toggle('active', on);
@@ -114,7 +123,52 @@
     if (cur === 'archive-view-screen') viewDetails();
     if (cur === 'setup-screen') formatCard();
     if (cur !== lastScreen) { lastScreen = cur; window.scrollTo({ top: 0 }); }
+    writeRoute();
   }
+
+  /* ----- hide controls that need a key ----- */
+  function syncControls() {
+    const viewOnly = !!window.CloudSync && CloudSync.state.api === 'up' && !CloudSync.canWrite();
+    const rec = typeof tournamentId !== 'undefined' && saved().find(t => t.id === tournamentId);
+    const blocked = !!window.CloudSync && !CloudSync.mayDeleteTournament(rec || null);
+    const del = document.querySelector('#tournament-screen .btn-danger');
+    if (del) del.hidden = viewOnly || blocked;
+  }
+
+  /* ----- a web address for each page, tournament and player ----- */
+  let routing = true;   // true until the address the page was opened with has been applied
+  function routeFor() {
+    const cur = current();
+    if (cur === 'archive-view-screen') return '#/archive/' + encodeURIComponent(currentlyViewingArchiveId || '');
+    if (cur === 'players-screen') { const p = window.Players && Players.selected(); return '#/players' + (p ? '/' + encodeURIComponent(p) : ''); }
+    return { 'setup-screen': '#/new', 'tournament-screen': '#/live/' + encodeURIComponent(typeof tournamentId !== 'undefined' ? tournamentId : ''), 'vault-screen': '#/archive', 'record-screen': '#/record' }[cur];
+  }
+  function writeRoute() {
+    if (routing) return;
+    const hash = routeFor();
+    if (hash && hash !== location.hash) history.pushState(null, '', hash);
+  }
+  let waiting = null;   // a linked tournament that has not been downloaded yet
+  function applyRoute(hash) {
+    const [, page, arg] = (hash || '').split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return ''; } });
+    routing = true;
+    waiting = null;
+    const rec = arg && saved().find(t => t.id === arg);
+    if (page === 'live') {
+      if (rec && !rec.recorded && (arg !== tournamentId || !hasLive())) { go('setup'); resumeTournamentById(arg, false, true); }
+      else if (hasLive()) go('live');
+      else { go('setup'); if (arg) waiting = hash; }
+    } else if (page === 'archive' && arg) {
+      if (rec) { go('vault'); viewTournamentDetails(arg); } else { go('vault'); waiting = hash; }
+    } else if (page === 'archive') go('vault');
+    else if (page === 'players') { go('players'); if (arg) Players.open(arg); }
+    else if (page === 'record') go('record');
+    else if (page === 'new') go('setup');
+    sync();
+    routing = false;
+  }
+  window.addEventListener('popstate', () => applyRoute(location.hash || '#/new'));
+  window.addEventListener('padel:player-selected', writeRoute);
 
   /* ----- navigation (sidebar, phone bottom bar, header button) ----- */
   function go(n) {
@@ -128,6 +182,11 @@
   $('sidebar').addEventListener('click', e => {
     const b = e.target.closest('.nav-item[data-nav]');
     if (b && !b.classList.contains('disabled')) { go(b.dataset.nav); setMenu(false); }
+  });
+
+  $('tabbar').addEventListener('click', e => {
+    const b = e.target.closest('button[data-nav]');
+    if (b && !b.disabled) { go(b.dataset.nav); setMenu(false); }
   });
 
   /* ----- phones: the sidebar slides in from the menu button ----- */
@@ -240,8 +299,9 @@
     }
   });
   window.addEventListener('padel:data-changed', () => {
-    syncStatus(); summary(); backupState();
+    syncStatus(); summary(); backupState(); syncControls();
     if (current() === 'vault-screen') renderSavedTournamentsList();
+    if (waiting && CloudSync.state.lastSync) { const hash = waiting; waiting = null; if (location.hash === hash || current() === 'setup-screen' || current() === 'vault-screen') applyRoute(hash); }
   });
 
   /* ----- PWA install + service worker ----- */
@@ -256,7 +316,107 @@
     window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(err => console.log('Service Worker registration failed:', err)));
   }
 
+  /* ----- inline messages instead of pop-ups ----- */
+  window.showFieldError = (anchor, message) => {
+    if (!anchor) return;
+    document.querySelectorAll('.field-error.auto').forEach(x => x.remove());
+    const p = document.createElement('p');
+    p.className = 'field-error auto';
+    p.setAttribute('role', 'alert');
+    p.textContent = message;
+    anchor.after(p);
+    p.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  let toastTimer = null;
+  window.showToast = message => {
+    let t = $('toast');
+    if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.textContent = message;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 7000);
+  };
+
+  /* ----- score boxes: whole numbers only, and say when a value is changed ----- */
+  const note = (input, message) => window.showFieldError(input.closest('.score-box, .edit-scores'), message);
+  // After a decimal point the box is emptied and the rest of that number is ignored, so "7.6" can
+  // never turn into 7 or 76.
+  let rejected = null, rejectTimer = null;
+  const clearRejected = () => { rejected = null; clearTimeout(rejectTimer); };
+  document.addEventListener('beforeinput', e => {
+    const el = e.target;
+    if (!el.classList || !el.classList.contains('score-input') || !e.data) return;
+    if (el !== rejected && !/[^0-9]/.test(e.data)) return;
+    e.preventDefault();
+    if (el !== rejected) {
+      el.value = '';
+      el.dispatchEvent(new Event('input', { bubbles: true }));   // empties the other side too
+      note(el, 'Whole numbers only. Type the score again.');
+    }
+    rejected = el;
+    clearTimeout(rejectTimer);
+    rejectTimer = setTimeout(clearRejected, 1200);
+  }, true);
+  document.addEventListener('focusout', clearRejected);
+  document.addEventListener('input', e => {
+    const el = e.target;
+    if (!el.classList || !el.classList.contains('score-input')) return;
+    document.querySelectorAll('.field-error.auto').forEach(x => x.remove());
+    const v = el.value === '' ? null : Number(el.value), max = Number(el.max);
+    if (v === null) return;
+    if (!Number.isInteger(v)) { el.value = ''; note(el, 'Whole numbers only.'); }
+    else if (v > max) { el.value = max; note(el, `The maximum is ${max} points, so ${v} was changed to ${max}.`); }
+    else if (v < 0) { el.value = 0; note(el, 'Points can’t be below 0.'); }
+  }, true);
+
+  /* ----- touch screens: tap a score box and pick the number ----- */
+  const touch = window.matchMedia('(pointer: coarse)');
+  let pad = null;
+  const closePad = () => { if (pad) { pad.remove(); pad = null; document.body.classList.remove('pad-open'); } };
+  function openPad(input) {
+    closePad();
+    pad = document.createElement('div');
+    pad.className = 'score-pad';
+    const max = Number(input.max);
+    pad.innerHTML = `<div class="score-pad-head"><strong>Points (0 to ${max})</strong><button type="button" data-kb>Keyboard</button><button type="button" data-close>Done</button></div>
+      <div class="score-grid">${Array.from({ length: max + 1 }, (_, n) => `<button type="button" data-v="${n}" aria-pressed="${input.value === String(n)}">${n}</button>`).join('')}</div>`;
+    pad.addEventListener('pointerdown', e => e.preventDefault()); // keep the score box focused
+    pad.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.v !== undefined) {
+        if (input.isConnected) { input.value = b.dataset.v; input.dispatchEvent(new Event('input', { bubbles: true })); }
+        input.blur(); closePad();
+      } else if (b.hasAttribute('data-kb')) { closePad(); input.dataset.keyboard = '1'; input.inputMode = 'numeric'; input.blur(); input.focus(); }
+      else { input.blur(); closePad(); }
+    });
+    document.body.appendChild(pad);
+    document.body.classList.add('pad-open');
+    input.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  document.addEventListener('pointerdown', e => {
+    const el = e.target;
+    if (pad && !pad.contains(el) && !(el.classList && el.classList.contains('score-input'))) closePad();
+    if (touch.matches && el.classList && el.classList.contains('score-input') && !el.dataset.keyboard) el.inputMode = 'none';
+  }, true);
+  document.addEventListener('click', e => {
+    const el = e.target;
+    if (touch.matches && el.classList && el.classList.contains('score-input') && !el.dataset.keyboard) openPad(el);
+  });
+  new MutationObserver(() => closePad()).observe($('tournament-screen'), { attributes: true, attributeFilter: ['class'] });
+
   sync();
   syncStatus();
   backupState();
+
+  /* ----- first load: reopen the tournament that was on screen, then the page in the address ----- */
+  const start = location.hash;
+  const open = () => {
+    const id = activeTournamentId();
+    const rec = id && saved().find(t => t.id === id);
+    if (rec && !rec.recorded) resumeTournamentById(id, false, true);
+    if (start) applyRoute(start); else { routing = false; history.replaceState(null, '', routeFor()); }
+  };
+  // after the engine has set up the form (its DOMContentLoaded handlers)
+  if (document.readyState === 'complete') open(); else window.addEventListener('load', open);
 })();

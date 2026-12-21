@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Padel Center" />
-  <meta name="theme-color" content="#f1f6f5" />
+  <meta name="theme-color" content="#F8FAFC" />
   <link rel="apple-touch-icon" sizes="192x192" href="padel_app_icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="padel_app_icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -381,6 +381,13 @@
     </section>
   </main>
 
+  <nav class="tabbar" id="tabbar" aria-label="Quick navigation">
+    <button data-nav="setup"><svg><use href="#i-plus-circle"/></svg><span>New</span></button>
+    <button data-nav="live"><svg><use href="#i-play"/></svg><span>Live</span></button>
+    <button data-nav="vault"><svg><use href="#i-archive"/></svg><span>Archive</span></button>
+    <button data-nav="players"><svg><use href="#i-users"/></svg><span>Players</span></button>
+  </nav>
+
   <div class="scrim" id="scrim" hidden></div>
 </div>
 
@@ -438,6 +445,7 @@
     <button type="button" class="sync-close" id="syncClose" aria-label="Close"><svg><use href="#i-close"/></svg></button>
   </form>
 </dialog>
+<script src="safe.js"></script>
 <script src="cloud.js"></script>
 <script src="app.js"></script>
 <script src="bgremove.js"></script>
