@@ -10,6 +10,7 @@
     const keyOf = s => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
     const title = s => String(s || '').trim().replace(/(^|[\s&\-'(/])(\p{Ll})/gu, (m, a, b) => a + b.toLocaleUpperCase());
     let photos = {}, lastStamp = '', timer = null, current = null;
+    let tab = new URLSearchParams(location.search).get('v') === 'history' ? 'history' : 'standings';
     let filterKey = keyOf(new URLSearchParams(location.search).get('p') || '');   // match history: one player's / team's matches
     const act = p => (typeof p.rawPoints === 'number' ? p.rawPoints : (p.points || 0));
     const lost = p => (typeof p.rawPointsLost === 'number' ? p.rawPointsLost : (p.pointsLost || 0));
@@ -74,7 +75,7 @@
                         <span class="view-teams"><span${hl(m.team1)}>${esc(title(m.team1))}</span><em class="view-score">${m.score1} – ${m.score2}</em><span${hl(m.team2)}>${esc(title(m.team2))}</span></span>${tag}</div>`;
                 }).join('')}</div>`;
         }).join('');
-        return `<div class="vh-head"><h2 class="panel-title gap-top">Match history</h2>
+        return `<div class="vh-head">
             <label class="vh-filter"><span>Show</span><select id="vh-filter" aria-label="Show the matches of">
                 <option value="">All ${team ? 'teams' : 'players'}</option>
                 ${people.map(n => `<option value="${esc(keyOf(n))}"${keyOf(n) === filterKey ? ' selected' : ''}>${esc(title(n))}</option>`).join('')}
@@ -82,11 +83,20 @@
             ${summary}
             <div class="view-courts vh-list">${rounds || '<p class="helper-text">No matches yet.</p>'}</div>`;
     }
-    function setFilter(k) {
-        filterKey = k || '';
+    function syncUrl() {
         const u = new URL(location.href);
         if (filterKey) u.searchParams.set('p', filterKey); else u.searchParams.delete('p');
+        if (tab === 'history') u.searchParams.set('v', 'history'); else u.searchParams.delete('v');
         history.replaceState(null, '', u);
+    }
+    function setFilter(k) {
+        filterKey = k || '';
+        syncUrl();
+        if (current) render(current);
+    }
+    function setTab(v) {
+        tab = v;
+        syncUrl();
         if (current) render(current);
     }
 
@@ -111,7 +121,12 @@
             ${t.isFinished && leader ? `<div class="view-champ">${avatar(leader.name, kind)}<div><small>Champion</small><b>${esc(title(leader.name))}</b></div></div>` : ''}
           </div>
           <div class="match-center">
-            <h2 class="panel-title">Standings</h2>
+            <div class="mc-head"><h2 class="panel-title">Match center</h2>${t.isFinished ? '' : `<span class="chip chip-green">● Round ${t.currentRound || 1}</span>`}</div>
+            <div class="tabs view-tabs">
+              <button class="tab-btn${tab === 'standings' ? ' active' : ''}" data-tab="standings">Standings</button>
+              <button class="tab-btn${tab === 'history' ? ' active' : ''}" data-tab="history">Match history</button>
+            </div>
+            <div class="view-pane"${tab === 'standings' ? '' : ' hidden'}>
             <div class="table-responsive"><table class="leaderboard-table view-table">
               <thead><tr><th>#</th><th>${team ? 'Team' : 'Player'}</th><th>Avg</th><th title="All points scored in the matches played">Total pts</th><th>Win %</th><th>Diff</th><th class="vt-wide">W-T-L</th><th class="vt-wide">Played</th></tr></thead>
               <tbody>${list.map((p, i) => {
@@ -122,19 +137,24 @@
                     <td class="vt-wide">${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</td><td class="vt-wide">${p.roundsPlayed || 0}</td></tr>`;
               }).join('')}</tbody>
             </table></div>
-            ${onCourt.length ? `<h2 class="panel-title gap-top">On court now · round ${t.currentRound}</h2>
+            </div>
+            <div class="view-pane"${tab === 'history' ? '' : ' hidden'}>
+            ${onCourt.length ? `<h3 class="vh-title vh-now">On court now</h3>
               <div class="view-courts">${onCourt.map(m => `<div class="view-court"><span class="court-id"><small>COURT</small><b>${String(m.courtNum).padStart(2, '0')}</b></span>
                 <span class="view-teams"><span>${side(m.p1, m.p2)}</span><em>vs</em><span>${side(m.p3, m.p4)}</span></span></div>`).join('')}</div>
               ${resting.length ? `<p class="helper-text">Resting: ${resting.map(r => esc(title(r.name))).join(', ')}</p>` : ''}` : ''}
             ${historyHtml(t, team)}
+            </div>
           </div>
         </section>`;
+        document.querySelectorAll('.view-tabs .tab-btn').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
         const sel = $('vh-filter');
         if (sel) sel.addEventListener('change', () => setFilter(sel.value));
         document.querySelectorAll('.vh-pick').forEach(b => b.addEventListener('click', () => {
-            setFilter(b.dataset.k === filterKey ? '' : b.dataset.k);
-            const h = document.querySelector('.vh-head');
-            if (h && filterKey) h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            filterKey = b.dataset.k;
+            setTab('history');
+            const h = document.querySelector('.view-tabs');
+            if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }));
     }
 

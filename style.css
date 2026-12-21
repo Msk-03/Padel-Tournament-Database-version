@@ -943,3 +943,9 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.6;cursor:pointer}
   .view-table .view-av{display:none}
   .view-table .view-name{gap:0}
 }
+/* Shareable page tabs (same look as the Match center) */
+.view-pane[hidden]{display:none}
+.vh-now{margin-top:0}
+.view-tabs{margin-top:6px}
+.view-tabs .tab-btn{font-size:14px}
+@media (max-width:560px){.view-tabs{gap:4px}.view-tabs .tab-btn{flex:1 1 0;text-align:center;font-size:14px}}
