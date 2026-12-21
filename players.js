@@ -224,6 +224,19 @@ window.Players = (() => {
 
     const wide = window.matchMedia('(min-width: 1100px)');
 
+    // All-time individual ranking (same rules as the leaderboard), for the Home and Rankings pages.
+    function ranking() {
+        const keep = { ...ui }, min = minMatches();
+        Object.assign(ui, { from: '', to: '', kind: 'player', includeUnfinished: false });
+        let { rows, kindsSeen } = compute();
+        if (!rows.length && kindsSeen.has('team')) { ui.kind = 'team'; rows = compute().rows; }
+        Object.assign(ui, keep);
+        let list = rows.filter(r => r.played >= min);
+        const all = !list.length;
+        if (all) list = rows;
+        return { list: list.sort(officialOrder), all, min };
+    }
+
     function render() {
         const screen = $('players-screen');
         if (!screen || screen.classList.contains('hidden')) return;
@@ -646,7 +659,7 @@ window.Players = (() => {
         const pr = CloudSync.getProfile(ui.kind, from.key);
         if (pr) { if (!CloudSync.getProfile(ui.kind, keep.key)) CloudSync.setProfile(ui.kind, keep.key, pr); CloudSync.setProfile(ui.kind, from.key, { nickname: '', side: '' }); }
         if (liveId && from.ids.has(liveId)) {
-            const screens = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
+            const screens = ['home-screen', 'ranks-screen', 'setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen'];
             resumeTournamentById(liveId);
             screens.forEach(id => document.getElementById(id).classList.toggle('hidden', id !== 'players-screen'));
         }
@@ -779,5 +792,5 @@ window.Players = (() => {
     }
     const selected = () => picked;
 
-    return { render, careerRows, open, selected };
+    return { ranking, avatar, render, careerRows, open, selected };
 })();

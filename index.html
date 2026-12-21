@@ -90,9 +90,11 @@
 
     <p class="side-label">WORKSPACE</p>
     <nav class="nav">
+      <button class="nav-item" data-nav="home" title="Home"><svg><use href="#i-court"/></svg><span>Home</span></button>
       <button class="nav-item" data-nav="setup" title="New tournament"><svg><use href="#i-plus-circle"/></svg><span>New tournament</span></button>
       <button class="nav-item" data-nav="live" title="Live tournament"><svg><use href="#i-play"/></svg><span>Live tournament</span><i class="live-dot" id="liveDot" hidden></i></button>
       <button class="nav-item" data-nav="vault" title="Archive"><svg><use href="#i-archive"/></svg><span>Archive</span><b class="nav-badge" id="navArchiveCount">0</b></button>
+      <button class="nav-item" data-nav="ranks" title="Rankings"><svg><use href="#i-chart"/></svg><span>Rankings</span></button>
       <button class="nav-item" data-nav="players" title="Player stats"><svg><use href="#i-users"/></svg><span>Player stats</span></button>
       <button class="nav-item" data-nav="record" title="Record a past tournament"><svg><use href="#i-record"/></svg><span>Record past</span></button>
     </nav>
@@ -112,16 +114,52 @@
   </aside>
 
   <main class="main">
-    <!-- ===== Page header ===== -->
-    <header class="page-head">
-      <div class="mobile-bar">
+    <!-- ===== Top bar (all screen sizes) ===== -->
+    <div class="mobile-bar">
+      <button class="brand brand-sm" data-top="home" aria-label="PadelCenter home"><span class="brand-name">Padel<b>Center</b></span></button>
+      <nav class="topnav" aria-label="Main">
+        <button data-top="tournaments">Tournaments</button>
+        <button data-top="ranks">Rankings</button>
+        <button data-top="players">Players</button>
+        <button data-top="vault">Archive</button>
+      </nav>
+      <div class="mobile-actions">
+        <button class="icon-btn" id="themeBtnMobile" aria-label="Switch light / night theme"><svg class="only-light"><use href="#i-moon"/></svg><svg class="only-dark"><use href="#i-sun"/></svg></button>
+        <button class="icon-btn" id="syncBtnMobile" aria-label="Online database"><svg><use href="#i-cloud"/></svg><i class="sync-dot" id="syncDotMobile" data-tone="idle"></i></button>
         <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
-        <div class="brand brand-sm"><svg class="brand-icon"><use href="#i-court"/></svg><span class="brand-name">Padel<b>Center</b></span></div>
-        <div class="mobile-actions">
-          <button class="icon-btn" id="themeBtnMobile" aria-label="Switch light / dark theme"><svg class="only-light"><use href="#i-moon"/></svg><svg class="only-dark"><use href="#i-sun"/></svg></button>
-          <button class="icon-btn" id="syncBtnMobile" aria-label="Online database"><svg><use href="#i-cloud"/></svg><i class="sync-dot" id="syncDotMobile" data-tone="idle"></i></button>
+      </div>
+    </div>
+
+    <!-- 0. HOME -->
+    <section class="screen" id="home-screen">
+      <div class="hero">
+        <div class="hero-wide">
+          <h1>Play.<br>Score.<br>Climb.</h1>
+          <p>Live padel tournaments, fair rotations and a ranking everyone can follow.</p>
+          <div class="hero-actions">
+            <button class="btn btn-lime" data-go="setup">New tournament</button>
+            <button class="btn btn-glass" data-go="live" id="homeResume" hidden>Continue live tournament</button>
+          </div>
+        </div>
+        <div class="hero-live">
+          <em>● LIVE</em>
+          <h2 id="homeLiveName"></h2>
+          <p id="homeLiveMeta"></p>
         </div>
       </div>
+      <div class="home-courts" id="homeCourts"></div>
+      <div class="home-cards" id="homeCards"></div>
+    </section>
+
+    <!-- 0b. RANKINGS -->
+    <section class="screen hidden" id="ranks-screen">
+      <h1 class="ranks-title">Rankings</h1>
+      <p class="ranks-sub" id="ranksSub"></p>
+      <div id="ranksBody"></div>
+    </section>
+
+    <!-- ===== Page header ===== -->
+    <header class="page-head">
       <div class="head-row">
         <div class="head-text">
           <h1 id="pageTitle">New tournament</h1>
@@ -134,7 +172,7 @@
     <div class="summary" id="summary" aria-live="polite"></div>
 
     <!-- 1. SETUP -->
-    <section class="screen setup-grid" id="setup-screen">
+    <section class="screen setup-grid hidden" id="setup-screen">
       <div class="panel form-card">
         <p class="eyebrow">LET'S PLAY</p>
         <h2 class="panel-title">Tournament details</h2>
@@ -382,10 +420,10 @@
   </main>
 
   <nav class="tabbar" id="tabbar" aria-label="Quick navigation">
-    <button data-nav="setup"><svg><use href="#i-plus-circle"/></svg><span>New</span></button>
-    <button data-nav="live"><svg><use href="#i-play"/></svg><span>Live</span></button>
-    <button data-nav="vault"><svg><use href="#i-archive"/></svg><span>Archive</span></button>
-    <button data-nav="players"><svg><use href="#i-users"/></svg><span>Players</span></button>
+    <button data-nav="home">Home</button>
+    <button data-nav="matches">Matches</button>
+    <button data-nav="ranks">Ranks</button>
+    <button data-nav="players">Players</button>
   </nav>
 
   <div class="scrim" id="scrim" hidden></div>
@@ -453,6 +491,7 @@
 <script src="record.js"></script>
 <script src="xlsx.js"></script>
 <script src="backup.js"></script>
+<script src="home.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

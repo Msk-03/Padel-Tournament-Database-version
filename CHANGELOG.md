@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0 – 2026-12-21
+
+Layouts from the light, photo-led concept, in the existing colours and font (light and night).
+- Home page with photo, New tournament button, and Live now / Top player / Next round cards; on phones the live courts and "Enter scores".
+- Rankings page: number 1 over the photo, then win-rate bars.
+- Top bar on desktop (Tournaments, Rankings, Players, Archive); the sidebar is now a menu opened from the top bar on every screen size.
+- Phone tab bar: Home, Matches, Ranks, Players.
+- Full-screen score entry on touch screens.
+- The app opens on Home; a refresh during a tournament still returns to it.
+
 ## 1.6.2 – 2026-12-21
 
 - Record a past tournament: the points limit is matches × max points in every format (Super Mexicano wrongly allowed 30% more), and points won plus lost cannot exceed it.
