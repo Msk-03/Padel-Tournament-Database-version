@@ -7,7 +7,8 @@
 - Matches are numbered in the order they start and shown in Match history in rounds of one match per court; when a round is complete, those not in it get rest points (matchmaking total only). Scores can be corrected; standings are rebuilt from the match list.
 - Americano brackets never repeat a teammate (the schedule is rebuilt until none repeats).
 - New **Upcoming** tab next to Leaderboard and Match history: court by court shows the matches on court, the next match of each court and the rest of the bracket (matches waiting for a late player are marked); round by round shows the remaining rounds with who rests; Mexicano-type formats show the round on court.
-- Leaderboards (live, final and saved tournaments) show **Total pts** – all points scored in matches – next to Avg pts. Hybrid keeps its own Actual pts column.
+- Leaderboards (live, final, saved tournaments and the shareable standings page) show **Total pts** – all points scored in matches – next to Avg pts. Hybrid keeps its own Actual pts column.
+- Shareable standings page: full **Match history** (newest round first, real court numbers) with a **player filter** – pick a player from the list or tap their name in the standings to see only their matches with W/L/T and a summary (played, W-T-L, total points, average, difference). The filter is kept in the link (`&p=name`), so a player's own matches can be shared. On phones the table keeps Avg, Total pts, Win % and Diff on screen.
 
 ## 1.4.0 – 2026-11-09
 
