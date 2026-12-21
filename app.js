@@ -386,6 +386,11 @@
             hybridState: hybridState,
             playingExtraRounds: playingExtraRounds,
             equalGames: equalGames,
+            flowMode: flowMode,
+            flowQueue: flowQueue,
+            lateIds: lateIds,
+            flowSeq: flowSeq,
+            flowTargets: flowTargets,
             roundSnapshots: roundSnapshots,
             editLockRound: editLockRound,
             savedAt: savedAt,
@@ -441,8 +446,12 @@
         const must = pool.filter(x => need(x) >= roundsLeftIncl);
         const open = pool.filter(x => need(x) > 0 && need(x) < roundsLeftIncl).sort(() => Math.random() - 0.5)
             .sort((a, b) => need(b) - need(a) + (Math.random() - 0.5) * 1.5);
-        return [...must, ...open].slice(0, k);
+        // Players ticked as late rest first (while they're not here), as long as they still have rests to take.
+        const late = open.filter(x => scheduleRestFirst.has(x.id));
+        return [...must, ...late, ...open.filter(x => !scheduleRestFirst.has(x.id))].slice(0, k);
     }
+    // Ids of players/teams ticked as late on the setup screen: the schedule rests them in the first rounds.
+    let scheduleRestFirst = new Set();
 
     /* Team Americano when there are more teams than courts can take: whoever has rested least rests
        next (so rests stay level), and the teams on court are paired to avoid repeat matchups. */
@@ -463,7 +472,7 @@
                     sitting = pickEqualRests(teams, teams.length - active, rests, totalRounds * (teams.length - active) / teams.length, totalRounds - r + 1);
                 } else {
                     const order = [...teams].sort(() => Math.random() - 0.5).sort((a, b) =>
-                        (rests[a.id] - rests[b.id]) || ((lastRest[a.id] === r - 1) - (lastRest[b.id] === r - 1)));
+                        (rests[a.id] - rests[b.id]) || (scheduleRestFirst.has(b.id) - scheduleRestFirst.has(a.id)) || ((lastRest[a.id] === r - 1) - (lastRest[b.id] === r - 1)));
                     sitting = order.slice(0, teams.length - active);
                 }
                 const out = new Set(sitting.map(t => t.id));
@@ -485,7 +494,7 @@
 
     /* 1. Team Americano: Deterministic Round-Robin Circle Method (ZERO repeat matchups) */
     function buildTeamAmericanoSchedule() {
-        const teams = [...participants];
+        const teams = [...participants].sort((a, b) => scheduleRestFirst.has(b.id) - scheduleRestFirst.has(a.id));
         let n = teams.length;
         let tList = [...teams];
         if (n % 2 !== 0) {
@@ -539,8 +548,31 @@
         }
     }
 
-    /* 2. Standard Americano: Zero-Repeat Partner Optimization across all rounds */
+    /* 2. Standard Americano: no player partners anyone twice. Each build is randomised, so build
+       again (up to ~1.5 s) until a schedule with no repeated partner is found; keep the best one. */
+    function scheduleRepeatCount() {
+        const seen = {};
+        let reps = 0;
+        fullPrecomputedSchedule.forEach(r => r.matches.forEach(m => {
+            [[0, 1], [2, 3]].forEach(([a, b]) => {
+                const k = [m.ids[a], m.ids[b]].sort().join('-');
+                if (seen[k]) reps++;
+                seen[k] = 1;
+            });
+        }));
+        return reps;
+    }
     function buildStandardAmericanoSchedule() {
+        let best = null, bestReps = Infinity;
+        const t0 = Date.now();
+        for (let attempt = 0; attempt < 2000 && bestReps > 0 && (attempt < 3 || Date.now() - t0 < 1500); attempt++) {
+            buildStandardAmericanoScheduleOnce();
+            const reps = scheduleRepeatCount();
+            if (reps < bestReps) { bestReps = reps; best = fullPrecomputedSchedule; }
+        }
+        fullPrecomputedSchedule = best;
+    }
+    function buildStandardAmericanoScheduleOnce() {
         const N = participants.length;
         const activePerRound = Math.min(N - (N % 4), totalCourts * 4);
         const totalRounds = americanoPlan(N, totalCourts, false, equalGames).rounds;
@@ -562,6 +594,9 @@
                 let candidates = [...participants].sort((a, b) => {
                     // Equal games: whoever has rested least rests first, so rests stay level.
                     if (equalGames && byeCounts[a.id] !== byeCounts[b.id]) return byeCounts[a.id] - byeCounts[b.id];
+                    // late players rest first, while they're not here
+                    const lateFirst = byeCounts[a.id] === byeCounts[b.id] ? scheduleRestFirst.has(b.id) - scheduleRestFirst.has(a.id) : 0;
+                    if (lateFirst) return lateFirst;
                     const aConsecutive = (lastBye[a.id] === r - 1) ? 1000 : 0;
                     const bConsecutive = (lastBye[b.id] === r - 1) ? 1000 : 0;
                     if (aConsecutive !== bConsecutive) return aConsecutive - bConsecutive;
@@ -657,9 +692,544 @@
         }
     }
 
+
+    /* ===================== Court by court (Americano formats) =====================
+       The whole bracket is prepared at the start (no teammate twice; equal matches when "Equal games"
+       is on) and followed match by match:
+       - A free court takes the earliest bracket match whose players are all here and free.
+       - If none fits (e.g. a late player, or players still on another court), a new match is made from
+         the players who are free (resting): fresh teammates only, preferring those who have waited
+         longest and avoiding players who just played together. The rest of the bracket is then
+         rebuilt around it so every player still plays exactly their number of matches and no
+         teammate repeats. If that isn't possible, the court waits.
+       - Matches of late players are pushed back until they arrive; when every match left needs a
+         late player, all courts pause.
+       - Each busy court shows "Next on this court"; that match is reserved for it and is what it gets.
+       Matches are numbered in the order they start and shown in Match history in rounds of one match
+       per court. When a round is complete, those not in it get their rest points (matchmaking total
+       only). Standings and history are rebuilt from the match list after every change. */
+    let flowMode = false;
+    let flowQueue = [];     // { id, status 'planned'|'playing'|'done', p1..p4, ids | team1Id/team2Id, pinCourt, court, no, round, slot, score1, score2, seq }
+    let lateIds = [];       // participant ids not here yet
+    let flowSeq = 0;
+    let flowTargets = {};   // matches each participant plays (from the bracket)
+    let flowUid = 0;
+
+    const isAmericanoFormat = (fmt = format) => fmt === 'americano' || fmt === 'team-americano';
+    const flowMatchIds = m => (m.ids && m.ids.length ? m.ids : [m.team1Id, m.team2Id]).filter(x => x !== undefined && x !== null);
+    const nameOfId = id => { const p = participants.find(x => x.id === id); return p ? p.name : '?'; };
+    const flowSide = () => (isTeamFormat() ? 2 : 4);
+    const fpk = (a, b) => (a < b ? a + '-' + b : b + '-' + a);
+    // Pairs that must never repeat: teammates (or, in Team Americano, the same two teams meeting).
+    const flowHardPairs = ids => (ids.length === 4 ? [fpk(ids[0], ids[1]), fpk(ids[2], ids[3])] : [fpk(ids[0], ids[1])]);
+    const flowOppPairs = ids => (ids.length === 4 ? [[0, 2], [0, 3], [1, 2], [1, 3]].map(([a, b]) => fpk(ids[a], ids[b])) : []);
+    const flowPlanned = () => flowQueue.filter(m => m.status === 'planned');
+
+    function flowEntry(ids) {
+        const g = ids.map(nameOfId);
+        const m = { id: 'f' + (++flowUid), status: 'planned', pinCourt: null, court: null, score1: null, score2: null, seq: null };
+        if (ids.length === 4) Object.assign(m, { p1: g[0], p2: g[1], p3: g[2], p4: g[3], ids: [...ids] });
+        else Object.assign(m, { p1: g[0], p2: '', p3: g[1], p4: '', team1Id: ids[0], team2Id: ids[1] });
+        return m;
+    }
+
+    function buildFlowQueue() {
+        flowQueue = []; flowUid = 0; flowSeq = 0; flowTargets = {};
+        participants.forEach(p => { flowTargets[p.id] = 0; });
+        fullPrecomputedSchedule.forEach(rnd => rnd.matches.forEach(m => {
+            const ids = m.ids ? [...m.ids] : [m.team1Id, m.team2Id];
+            ids.forEach(id => { flowTargets[id]++; });
+            flowQueue.push(flowEntry(ids));
+        }));
+    }
+
+    function busyIds(exceptCourt = null) {
+        const busy = new Set();
+        flowQueue.forEach(m => { if (m.status === 'playing' && m.court !== exceptCourt) flowMatchIds(m).forEach(id => busy.add(id)); });
+        return busy;
+    }
+    const flowIdleCourts = () => [...Array(totalCourts)].map((_, i) => i + 1).filter(c => !flowQueue.some(m => m.status === 'playing' && m.court === c));
+    const flowPinOf = c => flowQueue.find(m => m.status === 'planned' && m.pinCourt === c);
+    const flowPinnedIds = (exceptCourt = null) => new Set(flowQueue.filter(m => m.status === 'planned' && m.pinCourt && m.pinCourt !== exceptCourt).flatMap(flowMatchIds));
+
+    // Matches still owed per participant, counting everything that's fixed (played, on court, announced).
+    function flowRemaining(extra = []) {
+        const rem = { ...flowTargets };
+        flowQueue.forEach(m => { if (m.status !== 'planned' || m.pinCourt) flowMatchIds(m).forEach(id => { rem[id]--; }); });
+        extra.forEach(ids => ids.forEach(id => { rem[id]--; }));
+        return rem;
+    }
+    function flowUsedPairs(extra = []) {
+        const used = new Set(), opp = {};
+        const add = ids => { flowHardPairs(ids).forEach(k => used.add(k)); flowOppPairs(ids).forEach(k => { opp[k] = (opp[k] || 0) + 1; }); };
+        flowQueue.forEach(m => { if (m.status !== 'planned' || m.pinCourt) add(flowMatchIds(m)); });
+        extra.forEach(add);
+        return { used, opp };
+    }
+
+    // Rebuild the rest of the bracket (everything not yet fixed) so each participant plays exactly the
+    // matches they still owe, no teammate repeats, and opponents are mixed. Returns id lists, or null.
+    function flowReplan(extra = [], deadline = Infinity) {
+        const side = flowSide();
+        const rem0 = flowRemaining(extra);
+        if (Object.values(rem0).some(v => v < 0)) return null;
+        const { used: used0, opp: opp0 } = flowUsedPairs(extra);
+        const late = new Set(lateIds);
+        const splits = side === 4 ? [[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]] : [[0, 1]];
+        for (let attempt = 0; attempt < 25 && (attempt < 2 || Date.now() < deadline); attempt++) {
+            const rem = { ...rem0 }, used = new Set(used0), opp = { ...opp0 }, out = [];
+            let ok = true;
+            while (ok && Object.values(rem).some(v => v > 0)) {
+                const pool = Object.keys(rem).map(Number).filter(id => rem[id] > 0);
+                const k = Math.min(totalCourts, Math.floor(pool.length / side));
+                if (!k) { ok = false; break; }
+                let best = null, bestCost = Infinity;
+                for (let trial = 0; trial < 20 && bestCost > 0; trial++) {
+                    // Those who owe the most play first (so it always finishes level); late players last among equals.
+                    const order = [...pool].sort((a, b) => (rem[b] - rem[a]) || (late.has(a) - late.has(b)) || (Math.random() - 0.5));
+                    // Late players are grouped into the same matches, so fewer matches wait for them.
+                    const sel = order.slice(0, k * side);
+                    const picked = [...sel.filter(id => late.has(id)).sort(() => Math.random() - 0.5), ...sel.filter(id => !late.has(id)).sort(() => Math.random() - 0.5)];
+                    const round = [];
+                    let cost = 0;
+                    for (let g = 0; g < k; g++) {
+                        const grp = picked.slice(g * side, (g + 1) * side);
+                        let bo = null, bc = Infinity;
+                        splits.forEach(s => {
+                            const ids = s.map(i => grp[i]);
+                            const c = flowHardPairs(ids).filter(x => used.has(x)).length * 1e6 + flowOppPairs(ids).reduce((n, x) => n + (opp[x] || 0), 0);
+                            if (c < bc) { bc = c; bo = ids; }
+                        });
+                        round.push(bo); cost += bc;
+                    }
+                    if (cost < bestCost) { bestCost = cost; best = round; }
+                }
+                if (bestCost >= 1e6) { ok = false; break; }
+                best.forEach(ids => {
+                    ids.forEach(id => { rem[id]--; });
+                    flowHardPairs(ids).forEach(x => used.add(x));
+                    flowOppPairs(ids).forEach(x => { opp[x] = (opp[x] || 0) + 1; });
+                    out.push(ids);
+                });
+            }
+            if (ok) return out;
+        }
+        return null;
+    }
+    function flowApplyPlan(lists) {
+        flowQueue = flowQueue.filter(m => !(m.status === 'planned' && !m.pinCourt));
+        lists.forEach(ids => flowQueue.push(flowEntry(ids)));
+    }
+
+    // Last match (started) of every participant, and whether a group would bring 3+ players straight
+    // back together from the same match ("not continuously with each other").
+    function flowLastMatches() {
+        const last = {};
+        flowQueue.filter(m => m.status !== 'planned').sort((a, b) => (a.no || 0) - (b.no || 0)).forEach(m => flowMatchIds(m).forEach(id => { last[id] = m; }));
+        return last;
+    }
+    function flowFresh(ids, last) {
+        if (ids.length !== 4) return true;
+        const c = new Map();
+        ids.forEach(id => { if (last[id]) c.set(last[id], (c.get(last[id]) || 0) + 1); });
+        return ![...c.values()].some(v => v >= 3);
+    }
+
+    /* Next match for a court. exceptCourt: that court's match counts as finished. blocked: players
+       promised to other courts. Returns { m } (a bracket match), { ids, lists } (a new match from the
+       resting players and the rebuilt bracket), or null. */
+    function flowPick(exceptCourt = null, blocked = new Set()) {
+        const busy = busyIds(exceptCourt), late = new Set(lateIds);
+        const free = id => !busy.has(id) && !late.has(id) && !blocked.has(id);
+        const last0 = flowLastMatches();
+        const usable = flowPlanned().filter(m => !m.pinCourt && flowMatchIds(m).every(free));
+        const fromBracket = usable.find(m => flowFresh(flowMatchIds(m), last0));
+        if (fromBracket) return { m: fromBracket };
+        const adhoc = flowNewMatch(free, last0);
+        if (adhoc) return adhoc;
+        // Bringing 3 players straight back together only when no other court is playing (nothing else to wait for).
+        const othersPlaying = flowQueue.some(m => m.status === 'playing' && m.court !== exceptCourt);
+        return usable.length && !othersPlaying ? { m: usable[0] } : null;
+    }
+    // A new match from the free players (fresh teammates, no extra matches), with the bracket rebuilt.
+    function flowNewMatch(free, last0) {
+        // New match from the players who are free.
+        const side = flowSide();
+        const rem = flowRemaining();
+        const { used, opp } = flowUsedPairs();
+        const started = flowQueue.filter(m => m.status !== 'planned').sort((a, b) => (a.no || 0) - (b.no || 0));
+        const lastNo = {}, lastMatch = {};
+        started.forEach(m => flowMatchIds(m).forEach(id => { lastNo[id] = m.no || 0; lastMatch[id] = m; }));
+        const pool = participants.map(p => p.id).filter(id => free(id) && rem[id] > 0)
+            .sort((a, b) => (rem[b] - rem[a]) || ((lastNo[a] || 0) - (lastNo[b] || 0))).slice(0, 10);
+        if (pool.length < side) return null;
+        const maxRem = Math.max(...pool.map(id => rem[id]));
+        const splits = side === 4 ? [[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]] : [[0, 1]];
+        const options = [];
+        if (!pool.length) return null;
+        const combos = (start, acc) => {
+            if (acc.length === side) {
+                // players who just played together (same last match) should not play together again straight away
+                let together = 0;
+                for (let i = 0; i < side; i++) for (let j = i + 1; j < side; j++) if (lastMatch[acc[i]] && lastMatch[acc[i]] === lastMatch[acc[j]]) together++;
+                // never 3 or 4 players from the same last match again (they'd just be playing each other again)
+                if (side === 4 && together >= 3) return;
+                const base = together * 500 + acc.reduce((n, id) => n + (maxRem - rem[id]) * 80 + (lastNo[id] || 0) * 3, 0);
+                splits.forEach(s => {
+                    const ids = s.map(i => acc[i]);
+                    if (flowHardPairs(ids).some(x => used.has(x))) return;
+                    options.push({ ids, cost: base + flowOppPairs(ids).reduce((n, x) => n + (opp[x] || 0), 0) * 40 });
+                });
+                return;
+            }
+            for (let i = start; i < pool.length; i++) { acc.push(pool[i]); combos(i + 1, acc); acc.pop(); }
+        };
+        combos(0, []);
+        options.sort((a, b) => a.cost - b.cost);
+        // Keep it quick on phones: about a quarter of a second per court at most.
+        const deadline = Date.now() + 250;
+        for (const o of options.slice(0, 10)) {
+            if (Date.now() > deadline) break;
+            const lists = flowReplan([o.ids], deadline);
+            if (lists) return { ids: o.ids, lists };
+        }
+        return null;
+    }
+
+    function flowStart(m, court) {
+        const no = flowQueue.reduce((n, x) => Math.max(n, x.status !== 'planned' ? x.no || 0 : 0), 0) + 1;
+        Object.assign(m, { status: 'playing', court, pinCourt: null, no, round: Math.ceil(no / totalCourts), slot: ((no - 1) % totalCourts) + 1 });
+    }
+    // Take a pick result and turn it into a queue entry (rebuilding the bracket for a new match).
+    function flowTake(pick) {
+        if (pick.m) return pick.m;
+        flowApplyPlan(pick.lists);
+        const m = flowEntry(pick.ids);
+        flowQueue.push(m);
+        return m;
+    }
+
+    // Free courts: bracket matches first (the set that keeps the most courts busy), then new matches.
+    function flowFill() {
+        let free = flowIdleCourts();
+        if (!free.length) return;
+        const busy = busyIds(), late = new Set(lateIds), pinned = flowPinnedIds();
+        const last = flowLastMatches();
+        const okAll = flowPlanned().filter(m => !m.pinCourt && flowMatchIds(m).every(id => !busy.has(id) && !late.has(id) && !pinned.has(id)));
+        const ok = okAll.filter(m => flowFresh(flowMatchIds(m), last));
+        let best = [], steps = 0;
+        const search = (start, usedIds, chosen) => {
+            if (chosen.length > best.length) best = chosen.slice();
+            if (best.length === free.length || ++steps > 20000) return;
+            for (let i = start; i < ok.length; i++) {
+                if (chosen.length + (ok.length - i) <= best.length) return;
+                const ids = flowMatchIds(ok[i]);
+                if (ids.some(id => usedIds.has(id))) continue;
+                ids.forEach(id => usedIds.add(id)); chosen.push(ok[i]);
+                search(i + 1, usedIds, chosen);
+                chosen.pop(); ids.forEach(id => usedIds.delete(id));
+                if (best.length === free.length) return;
+            }
+        };
+        search(0, new Set(), []);
+        best.forEach((m, i) => flowStart(m, free[i]));
+        free = free.slice(best.length);
+        for (const c of free) {
+            const pick = flowPick(null, flowPinnedIds());
+            if (!pick) break;
+            flowStart(flowTake(pick), c);
+        }
+        // Nothing on court at all: play the earliest possible bracket match rather than stall.
+        if (!flowQueue.some(m => m.status === 'playing')) {
+            const m = okAll[0];
+            if (m) { flowStart(m, flowIdleCourts()[0]); flowFill(); }
+        }
+    }
+
+    // "Next on this court": reserve a match for every busy court that doesn't have one yet.
+    function flowPins() {
+        const late = new Set(lateIds), idle = new Set(flowIdleCourts());
+        flowQueue.forEach(m => {
+            if (m.status === 'planned' && m.pinCourt && (idle.has(m.pinCourt) || flowMatchIds(m).some(id => late.has(id)))) m.pinCourt = null;
+        });
+        for (let c = 1; c <= totalCourts; c++) {
+            if (idle.has(c) || flowPinOf(c)) continue;
+            const pick = flowPick(c, flowPinnedIds(c));
+            if (pick) flowTake(pick).pinCourt = c;
+        }
+    }
+
+    // Rebuild standings and the match history from the match list, in the order the matches were played.
+    function flowRecompute() {
+        participants.forEach(p => {
+            Object.assign(p, { points: 0, pointsLost: 0, rawPoints: 0, rawPointsLost: 0, roundsPlayed: 0, wins: 0, ties: 0, losses: 0, byeCount: 0, lastByeRound: -999 });
+        });
+        partnerCountMatrix = {};
+        const isTeam = isTeamFormat();
+        const logs = new Map();
+        const logFor = r => { if (!logs.has(r)) logs.set(r, { round: r, matches: [], byesApplied: [], flow: true, complete: false }); return logs.get(r); };
+        const started = flowQueue.filter(m => m.status !== 'planned');
+        const left = new Map(), inRound = new Map();
+        started.forEach(m => {
+            left.set(m.round, (left.get(m.round) || 0) + 1);
+            if (!inRound.has(m.round)) inRound.set(m.round, new Set());
+            flowMatchIds(m).forEach(id => inRound.get(m.round).add(id));
+        });
+        const roundScores = new Map();
+        started.filter(m => m.status === 'done').sort((a, b) => a.seq - b.seq).forEach(m => {
+            const t1 = m.score1, t2 = m.score2;
+            const o1 = t1 > t2 ? 'win' : t1 < t2 ? 'loss' : 'tie', o2 = t1 > t2 ? 'loss' : t1 < t2 ? 'win' : 'tie';
+            if (isTeam) {
+                updateParticipant(m.p1, t1, t2, o1, t1, t2);
+                updateParticipant(m.p3, t2, t1, o2, t2, t1);
+            } else {
+                const kA = [m.p1, m.p2].sort().join(':::'), kB = [m.p3, m.p4].sort().join(':::');
+                partnerCountMatrix[kA] = (partnerCountMatrix[kA] || 0) + 1;
+                partnerCountMatrix[kB] = (partnerCountMatrix[kB] || 0) + 1;
+                [m.p1, m.p2].forEach(n => updateParticipant(n, t1, t2, o1, t1, t2));
+                [m.p3, m.p4].forEach(n => updateParticipant(n, t2, t1, o2, t2, t1));
+            }
+            const log = logFor(m.round);
+            log.matches.push({
+                court: m.slot, playedOn: m.court, seq: m.seq,
+                team1: isTeam ? m.p1 : `${m.p1} & ${m.p2}`, team2: isTeam ? m.p3 : `${m.p3} & ${m.p4}`,
+                score1: t1, score2: t2, wScore1: t1, wScore2: t2, mUsed: 1
+            });
+            if (!roundScores.has(m.round)) roundScores.set(m.round, []);
+            roundScores.get(m.round).push([t1, t2]);
+            left.set(m.round, left.get(m.round) - 1);
+            // Round complete: everyone who wasn't in it gets rest points (matchmaking total only).
+            if (left.get(m.round) === 0) {
+                const base = computeRoundBaseScore(roundScores.get(m.round));
+                participants.filter(p => !inRound.get(m.round).has(p.id)).forEach(p => {
+                    const award = computeByeAward(p, base);
+                    p.byeCount++;
+                    p.lastByeRound = m.round;
+                    p.points = exactPts(p.points + award.awarded);
+                    p.pointsLost = exactPts(p.pointsLost + award.conceded);
+                    log.byesApplied.push({ name: p.name, pts: award.awarded, calculation: award.note, base: award.base, court: award.court, mult: award.mult });
+                });
+            }
+        });
+        logs.forEach(l => { l.complete = left.get(l.round) === 0; l.matches.sort((a, b) => a.court - b.court); });
+        matchHistoryLog = [...logs.values()].sort((a, b) => a.round - b.round);
+        currentRound = matchHistoryLog.filter(l => l.complete).length + 1;
+        roundActiveMatches = flowQueue.filter(m => m.status === 'playing').sort((a, b) => a.court - b.court)
+            .map(m => ({ courtNum: m.court, p1: m.p1, p2: m.p2, p3: m.p3, p4: m.p4, ids: m.ids, team1Id: m.team1Id, team2Id: m.team2Id }));
+        const onCourt = busyIds(), late = new Set(lateIds);
+        sittingOutThisRound = participants.filter(p => !onCourt.has(p.id) && !late.has(p.id)).map(p => ({ id: p.id, name: p.name }));
+    }
+
+    function flowProgressText() {
+        const played = flowQueue.filter(m => m.status === 'done').length;
+        const unit = isTeamFormat() ? 'team' : 'player';
+        const games = [...new Set(Object.values(flowTargets))];
+        return `Court by court: ${played} of ${flowQueue.length} matches played; every ${unit} plays ${games.length === 1 ? games[0] : games.sort((a, b) => a - b).join(' or ')}. Each court submits its own score and gets its next match straight away.`;
+    }
+
+    function flowTeams(m) {
+        const isTeam = isTeamFormat();
+        return {
+            t1: isTeam ? `<span><strong>${m.p1}</strong></span>` : `<span>${m.p1}</span><span>${m.p2}</span>`,
+            t2: isTeam ? `<span><strong>${m.p3}</strong></span>` : `<span>${m.p3}</span><span>${m.p4}</span>`,
+            short: isTeam ? `${m.p1} vs ${m.p3}` : `${m.p1} & ${m.p2} vs ${m.p3} & ${m.p4}`
+        };
+    }
+
+    // Why a court has nothing to play.
+    function flowIdleReason() {
+        const planned = flowPlanned();
+        if (!planned.length) return 'No more matches for this court – waiting for the other courts to finish.';
+        const late = new Set(lateIds);
+        const rem = flowRemaining();
+        const lateOwing = lateIds.filter(id => rem[id] > 0).map(nameOfId);
+        const busyCourts = [...new Set(flowQueue.filter(m => m.status === 'playing').map(m => m.court))].sort();
+        if (!busyCourts.length) return `Paused – every match left needs ${lateOwing.join(', ') || 'a late player'} (not here yet). Tap “arrived” when they come.`;
+        const parts = [];
+        if (busyCourts.length) parts.push(`players on court ${busyCourts.join(' & ')}`);
+        if (lateOwing.length) parts.push(`${lateOwing.join(', ')} (not here yet)`);
+        return `Free – no new match can be made from the players who are free without repeating a teammate or giving someone an extra match. The matches left need ${parts.join(' or ')}.`;
+    }
+
+    function renderFlowLayout() {
+        document.getElementById('round-active-container').classList.add('flow-on');
+        document.getElementById('round-title').innerText = 'Courts';
+        document.getElementById('multiplier-info').innerText = flowProgressText();
+        const late = new Set(lateIds);
+        let html = '';
+        for (let c = 1; c <= totalCourts; c++) {
+            const m = flowQueue.find(x => x.status === 'playing' && x.court === c);
+            if (m) {
+                const t = flowTeams(m), nx = flowPinOf(c);
+                const nextLine = nx ? `<p class="flow-next"><span>Next on this court</span> ${flowTeams(nx).short}</p>`
+                    : '<p class="flow-next"><span>Next on this court</span> decided when the other courts finish</p>';
+                html += `<div class="court-block flow-court" data-court="${c}">
+                    <div class="court-id"><small>COURT</small><b>${String(c).padStart(2, '0')}</b></div>
+                    <div class="match-grid">
+                        <div class="team-names team-left">${t.t1}</div>
+                        <div class="score-box">
+                            <input type="number" id="flow-${c}-t1" class="score-input" min="0" max="${maxPoints}" oninput="syncFlowScores(${c}, 1)" placeholder="0" aria-label="Court ${c} team 1 score">
+                            <span class="vs-text">vs</span>
+                            <input type="number" id="flow-${c}-t2" class="score-input" min="0" max="${maxPoints}" oninput="syncFlowScores(${c}, 2)" placeholder="0" aria-label="Court ${c} team 2 score">
+                        </div>
+                        <div class="team-names team-right">${t.t2}</div>
+                    </div>
+                    <span class="badge chip court-tag chip-grey">Match ${m.no}</span>
+                    <div class="flow-foot">
+                        ${nextLine}
+                        <button class="btn btn-primary btn-sm flow-submit" onclick="submitCourt(${c})"><svg><use href="#i-check"/></svg>Submit court ${c}</button>
+                    </div>
+                </div>`;
+            } else {
+                html += `<div class="court-block flow-court flow-idle" data-court="${c}">
+                    <div class="court-id"><small>COURT</small><b>${String(c).padStart(2, '0')}</b></div>
+                    <p class="flow-why">${flowIdleReason()}</p>
+                </div>`;
+            }
+        }
+        const unit = isTeamFormat() ? 'Teams' : 'Players';
+        html += `<div class="bye-list flow-people">
+            ${sittingOutThisRound.length ? `<p><strong>Off court now:</strong> ${sittingOutThisRound.map(s => s.name).join(', ')}</p>` : ''}
+            <p><strong>${unit} not here yet:</strong> ${lateIds.length ? lateIds.map(id => `<button class="late-chip is-late" onclick="setPlayerLate(${id}, false)" title="Mark as arrived">${nameOfId(id)} <span>✓ arrived</span></button>`).join(' ') : '<span class="flow-none">none</span>'}</p>
+            <details class="flow-late-pick"><summary>Someone is late?</summary>
+                <div class="late-pick-list">${participants.filter(p => !late.has(p.id)).map(p => `<button class="late-chip" onclick="setPlayerLate(${p.id}, true)">${p.name}</button>`).join(' ')}</div>
+                <small>Their matches are pushed back until they arrive; the courts carry on with the players who are here.</small>
+            </details>
+        </div>`;
+        document.getElementById('courts-container').innerHTML = html;
+    }
+
+    function syncFlowScores(court, team) {
+        const a = document.getElementById(`flow-${court}-t1`), b = document.getElementById(`flow-${court}-t2`);
+        const src = team === 1 ? a : b, other = team === 1 ? b : a;
+        let v = parseInt(src.value);
+        if (isNaN(v)) { other.value = ''; return; }
+        v = Math.max(0, Math.min(maxPoints, v));
+        src.value = v;
+        other.value = maxPoints - v;
+    }
+
+    // Keep typed (not yet submitted) scores when the courts are redrawn.
+    function flowTypedScores() {
+        const out = {};
+        for (let c = 1; c <= totalCourts; c++) {
+            const a = document.getElementById(`flow-${c}-t1`), b = document.getElementById(`flow-${c}-t2`);
+            const m = flowQueue.find(x => x.status === 'playing' && x.court === c);
+            if (a && b && m && (a.value !== '' || b.value !== '')) out[m.id] = [a.value, b.value];
+        }
+        return out;
+    }
+    function flowRestoreTyped(typed) {
+        for (let c = 1; c <= totalCourts; c++) {
+            const m = flowQueue.find(x => x.status === 'playing' && x.court === c);
+            if (m && typed[m.id]) {
+                document.getElementById(`flow-${c}-t1`).value = typed[m.id][0];
+                document.getElementById(`flow-${c}-t2`).value = typed[m.id][1];
+            }
+        }
+    }
+
+    function flowRefresh(save = true) {
+        const typed = flowTypedScores();
+        flowPins();
+        flowRecompute();
+        renderFlowLayout();
+        flowRestoreTyped(typed);
+        renderLeaderboard();
+        appendHistoryView();
+        if (save) autoSaveCurrentTournament();
+    }
+
+    function submitCourt(court) {
+        const m = flowQueue.find(x => x.status === 'playing' && x.court === court);
+        if (!m) return;
+        const a = parseInt(document.getElementById(`flow-${court}-t1`).value), b = parseInt(document.getElementById(`flow-${court}-t2`).value);
+        if (isNaN(a) || isNaN(b)) { alert(`Enter both scores for court ${court}.`); return; }
+        const typed = flowTypedScores();
+        delete typed[m.id];
+        const next = flowPinOf(court);   // the match announced for this court
+        m.status = 'done';
+        m.score1 = a; m.score2 = b;
+        m.seq = ++flowSeq;
+        m.doneAt = new Date().toISOString();
+        if (next) flowStart(next, court);
+        flowFill();
+        if (!flowQueue.some(x => x.status !== 'done') && !playingExtraRounds) {
+            flowRecompute();
+            triggerTournamentFinish(true);
+            return;
+        }
+        flowPins();
+        flowRecompute();
+        renderFlowLayout();
+        flowRestoreTyped(typed);
+        renderLeaderboard();
+        appendHistoryView();
+        autoSaveCurrentTournament();
+    }
+
+    // Mark a player (or team) late, or arrived. A match on court with a late player that hasn't been
+    // scored goes back into the bracket (played later); the court takes another match.
+    function setPlayerLate(id, late) {
+        const name = nameOfId(id);
+        if (late) {
+            const onCourt = flowQueue.find(m => m.status === 'playing' && flowMatchIds(m).includes(id));
+            if (onCourt && !confirm(`${name} is on court ${onCourt.court}. Move that match to later and start another one on court ${onCourt.court}?`)) return;
+            if (!lateIds.includes(id)) lateIds.push(id);
+            if (onCourt) Object.assign(onCourt, { status: 'planned', court: null, no: null, round: null, slot: null, pinCourt: null });
+        } else {
+            lateIds = lateIds.filter(x => x !== id);
+        }
+        // Courts that are free now get first pick; "next on this court" is worked out again afterwards.
+        flowQueue.forEach(m => { if (m.status === 'planned') m.pinCourt = null; });
+        flowFill();
+        flowRefresh();
+    }
+
+    // Edit a round's scores in court-by-court mode: update the matches and rebuild everything.
+    function flowEditRound(round, newScores) {
+        const log = matchHistoryLog.find(r => r.round === round);
+        if (!log) return false;
+        log.matches.forEach((lm, i) => {
+            const m = flowQueue.find(x => x.round === round && x.slot === lm.court && x.status === 'done');
+            if (m) { m.score1 = newScores[i][0]; m.score2 = newScores[i][1]; }
+        });
+        editingRound = null;
+        flowRefresh();
+        return true;
+    }
+
+    // Saved before v1.5 final: fill in what this version needs.
+    function flowUpgradeLoaded() {
+        flowQueue.forEach(m => { if (m.status === 'waiting') m.status = 'planned'; if (m.pinCourt === undefined) m.pinCourt = null; });
+        if (!flowTargets || !Object.keys(flowTargets).length) {
+            flowTargets = {};
+            participants.forEach(p => { flowTargets[p.id] = 0; });
+            flowQueue.forEach(m => flowMatchIds(m).forEach(id => { flowTargets[id] = (flowTargets[id] || 0) + 1; }));
+        }
+        flowUid = flowQueue.reduce((n, m) => Math.max(n, /^f\d+$/.test(m.id) ? +m.id.slice(1) : 0), 0);
+        flowQueue.forEach(m => { if (!/^f\d+$/.test(m.id)) m.id = 'f' + (++flowUid); });
+    }
+
+    // Setup screen: list of players who will arrive late (shown when "Court by court" is ticked).
+    function renderLatePicker() {
+        const box = document.getElementById('late-pick-setup');
+        if (!box) return;
+        const on = document.getElementById('court-flow') && document.getElementById('court-flow').checked;
+        box.hidden = !on;
+        if (!on) return;
+        const chosen = new Set([...box.querySelectorAll('input:checked')].map(i => i.value.toLowerCase()));
+        const names = getCurrentInputNames().map(cleanParticipantName).filter(Boolean);
+        const list = document.getElementById('late-pick-names');
+        list.innerHTML = names.length
+            ? names.map(n => `<label class="late-opt"><input type="checkbox" value="${n.replace(/"/g, '&quot;')}" ${chosen.has(n.toLowerCase()) ? 'checked' : ''}><span>${n}</span></label>`).join('')
+            : '<small>Type the names first.</small>';
+    }
+
     function startTournament() {
         playingExtraRounds = false;
         roundSnapshots = []; editLockRound = 0; savedAt = null; editingRound = null;
+        flowMode = false;
         const rawNames = getCurrentInputNames();
         const names = rawNames
             .map(n => cleanParticipantName(n))
@@ -725,6 +1295,11 @@
             });
         }
 
+        // Court by court: who is late (read now, so the schedule can rest them in the first rounds)
+        const flowWanted = (format === 'americano' || format === 'team-americano') && !!(document.getElementById('court-flow') || {}).checked;
+        const lateNamesAtStart = flowWanted ? new Set([...document.querySelectorAll('#late-pick-names input:checked')].map(i => i.value.toLowerCase())) : new Set();
+        scheduleRestFirst = new Set(participants.filter(p => lateNamesAtStart.has(p.name.toLowerCase())).map(p => p.id));
+
         // Build exact schedules with zero repeats
         equalGames = (format === 'americano' || format === 'team-americano') && !!(document.getElementById('equal-games') || {}).checked;
         if (format === 'team-americano') {
@@ -737,8 +1312,22 @@
             buildStandardAmericanoSchedule();
         }
 
+        // Court by court (Americano formats): matches go on courts one by one; late players wait.
+        flowMode = flowWanted;
+        lateIds = [];
+        flowQueue = [];
+        scheduleRestFirst = new Set();
+        if (flowMode) {
+            lateIds = participants.filter(p => lateNamesAtStart.has(p.name.toLowerCase())).map(p => p.id);
+            // the late ticks are for this tournament only
+            document.querySelectorAll('#late-pick-names input:checked').forEach(i => { i.checked = false; });
+            buildFlowQueue();
+            flowFill();
+            flowPins();
+        }
+
         launchTournamentScreen();
-        generateRound();
+        if (flowMode) flowRefresh(false); else generateRound();
         autoSaveCurrentTournament();
     }
 
@@ -751,13 +1340,14 @@
 
         const finishActionBtn = document.getElementById('btn-finish-crown-action');
         if (finishActionBtn) {
-            if ((format === 'americano' || format === 'team-americano') && !playingExtraRounds) {
+            if ((format === 'americano' || format === 'team-americano') && !playingExtraRounds && !flowMode) {
                 finishActionBtn.classList.add('hidden');
             } else {
                 finishActionBtn.classList.remove('hidden');
             }
         }
 
+        document.getElementById('round-active-container').classList.toggle('flow-on', !!flowMode && !isTournamentFinished);
         document.getElementById('setup-screen').classList.add('hidden');
         document.getElementById('vault-screen').classList.add('hidden');
         document.getElementById('archive-view-screen').classList.add('hidden');
@@ -1846,6 +2436,7 @@
 
     const lastPlayedRound = () => matchHistoryLog.reduce((n, r) => Math.max(n, r.round || 0), 0);
     function canEditRound(round) {
+        if (flowMode) return !isTournamentFinished && round > editLockRound && matchHistoryLog.some(r => r.round === round);
         return !isTournamentFinished && round > editLockRound && roundSnapshots.some(sn => sn.currentRound === round);
     }
     // Lock every round played so far (scores can no longer be edited) and drop their snapshots.
@@ -1860,6 +2451,7 @@
     // scores. The round on court now keeps its pairings.
     function editRoundScores(round, newScores) {
         if (!canEditRound(round)) { alert('The scores of this round are locked.'); return false; }
+        if (flowMode) return flowEditRound(round, newScores);
         const idx = roundSnapshots.findIndex(sn => sn.currentRound === round);
         const replay = roundSnapshots.slice(idx).map(sn => JSON.parse(JSON.stringify(sn)));
         const logs = new Map(matchHistoryLog.map(r => [r.round, r]));
@@ -1993,16 +2585,16 @@
                 const editable = canEditRound(r.round);
                 const tag = editable ? `<button class="edit-round-btn" onclick="startEditRound(${r.round})">✎ Edit scores</button>` : (isTournamentFinished ? '' : '<span class="edit-lock">🔒 Locked</span>');
                 html += `<div class="history-item${editingRound === r.round ? ' editing' : ''}">
-                    <div class="history-round-title"><span>Round ${r.round} Results${r.type === 'challenge' ? ' · ⚡ Challenge round' : r.type === 'americano' ? ' · Americano mix' : ''}</span>${editingRound === r.round ? '' : tag}</div>`;
+                    <div class="history-round-title"><span>Round ${r.round} Results${r.flow && !r.complete ? ' · in progress' : ''}${r.type === 'challenge' ? ' · ⚡ Challenge round' : r.type === 'americano' ? ' · Americano mix' : ''}</span>${editingRound === r.round ? '' : tag}</div>`;
 
                 if (editingRound === r.round) {
                     html += r.matches.map((m, i) => `
                         <div class="edit-line">
-                            <span class="edit-court">Court ${m.court}</span>
+                            <span class="edit-court">Court ${m.playedOn || m.court}</span>
                             <span class="edit-team">${m.team1}</span>
                             <span class="edit-scores">
-                                <input type="number" class="score-input" id="edit-${r.round}-${i}-t1" min="0" max="${maxPoints}" value="${m.score1}" oninput="syncEditScores(${r.round}, ${i}, 1)" aria-label="Court ${m.court} team 1 score">
-                                <input type="number" class="score-input" id="edit-${r.round}-${i}-t2" min="0" max="${maxPoints}" value="${m.score2}" oninput="syncEditScores(${r.round}, ${i}, 2)" aria-label="Court ${m.court} team 2 score">
+                                <input type="number" class="score-input" id="edit-${r.round}-${i}-t1" min="0" max="${maxPoints}" value="${m.score1}" oninput="syncEditScores(${r.round}, ${i}, 1)" aria-label="Court ${m.playedOn || m.court} team 1 score">
+                                <input type="number" class="score-input" id="edit-${r.round}-${i}-t2" min="0" max="${maxPoints}" value="${m.score2}" oninput="syncEditScores(${r.round}, ${i}, 2)" aria-label="Court ${m.playedOn || m.court} team 2 score">
                             </span>
                             <span class="edit-team edit-team-right">${m.team2}</span>
                         </div>`).join('') + `
@@ -2016,7 +2608,7 @@
                 r.matches.forEach(m => {
                     html += `<div style="margin-bottom: 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px;">
                         <div class="history-court-line">
-                            <strong>Court ${m.court}:</strong>
+                            <strong>Court ${m.playedOn || m.court}:</strong>
                             <span>${m.team1} <strong>(${m.score1})</strong> vs <strong>(${m.score2})</strong> ${m.team2}</span>
                         </div>
                         <div class="history-points-breakdown">
@@ -2203,6 +2795,12 @@
         hybridState = format === 'hybrid' ? { ...newHybridState(), ...(t.hybridState || {}) } : null;
         playingExtraRounds = !!t.playingExtraRounds;
         equalGames = !!t.equalGames;
+        flowMode = !!t.flowMode && Array.isArray(t.flowQueue) && t.flowQueue.length > 0;
+        flowQueue = flowMode ? t.flowQueue : [];
+        lateIds = Array.isArray(t.lateIds) ? t.lateIds : [];
+        flowSeq = t.flowSeq || 0;
+        flowTargets = t.flowTargets || {};
+        if (flowMode) flowUpgradeLoaded();
         roundSnapshots = Array.isArray(t.roundSnapshots) ? t.roundSnapshots : [];
         editLockRound = t.editLockRound || 0;
         editingRound = null;
@@ -2221,6 +2819,9 @@
             renderLeaderboard();
             displayTournamentFinishedState();
             switchTab('leaderboard');
+        } else if (flowMode) {
+            flowFill();
+            flowRefresh(false);
         } else {
             if (t.roundActiveMatches && t.roundActiveMatches.length > 0) {
                 roundActiveMatches = t.roundActiveMatches;
@@ -2246,6 +2847,8 @@
         if (!confirm("Reopen this tournament and keep playing? Scores so far are kept, and the champion is decided again when you finish.")) return;
         isTournamentFinished = false;
         if (format === 'americano' || format === 'team-americano') playingExtraRounds = true;
+        // Extra rounds after a court-by-court tournament are played round by round.
+        if (flowMode) { flowMode = false; roundActiveMatches = []; sittingOutThisRound = []; document.getElementById('round-active-container').classList.remove('flow-on'); }
         const lastPlayed = matchHistoryLog.length ? Math.max(...matchHistoryLog.map(r => r.round || 0)) : Math.max(0, currentRound - 1);
         if (lastPlayed >= currentRound || !roundActiveMatches || roundActiveMatches.length === 0) {
             currentRound = lastPlayed + 1;
@@ -2336,7 +2939,7 @@
             r.matches.forEach(m => {
                 html += `<div style="margin-bottom: 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px;">
                     <div class="history-court-line">
-                        <strong>Court ${m.court}:</strong>
+                        <strong>Court ${m.playedOn || m.court}:</strong>
                         <span>${m.team1} <strong>(${m.score1})</strong> vs <strong>(${m.score2})</strong> ${m.team2}</span>
                     </div>
                     <div class="history-points-breakdown">

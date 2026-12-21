@@ -72,7 +72,7 @@ window.CloudSync = (() => {
     // Fields only needed to resume play. Finished, already-uploaded tournaments
     // can drop them if the device runs out of storage; they are re-downloaded on resume.
     const HEAVY = ['fullPrecomputedSchedule', 'partnerCountMatrix', 'lastPartnerRound', 'teamOpponentCount',
-                   'lastTeamOpponentRound', 'roundActiveMatches', 'sittingOutThisRound', 'beatTheBoxPositions', 'roundSnapshots'];
+                   'lastTeamOpponentRound', 'roundActiveMatches', 'sittingOutThisRound', 'beatTheBoxPositions', 'roundSnapshots', 'flowQueue'];
 
     const state = {
         api: 'checking',       // checking | up | none | offline | error

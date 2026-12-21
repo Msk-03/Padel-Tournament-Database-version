@@ -114,6 +114,12 @@ A Vercel cron (see `vercel.json`) calls `/api/maintenance` once a day. While the
 
 The photo editor's **Remove background** button runs Google's MediaPipe person segmentation in the browser (Apache-2.0). The first use downloads about 10 MB from `cdn.jsdelivr.net` and `storage.googleapis.com`, which the browser then caches; the photo itself is processed on the device and never uploaded for this. Without a connection, a simpler mode removes plain, even backgrounds.
 
+### Court by court and late players (Americano formats)
+
+With **Court by court** ticked on the setup screen, the full Americano bracket (no repeated teammates, equal matches when "Equal games" is on) is prepared and played match by match. Each court submits its own score, takes the next bracket match whose players are all present and free, and shows its next match in advance.
+
+Players ticked as late (at setup or during play) have their matches pushed back. When no bracket match fits a free court, a new match is made from the resting players (fresh teammates only, never 3 players straight back together from the same match), and the rest of the bracket is rebuilt so everyone still plays exactly their number of matches. When nothing can be played without the late players, all courts pause until they are marked as arrived.
+
 ### Sharing standings
 
 "Share standings" on a live tournament (or "Share" on a saved one) gives a link to `view.html?t=<id>`: a read-only page with the table, the courts in play and the last results. It reads the online database and refreshes every 20 seconds, so the device running the tournament needs the organiser key.

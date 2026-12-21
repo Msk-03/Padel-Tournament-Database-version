@@ -81,7 +81,14 @@
     $('formatCardText').textContent = $('format-bubble-text').textContent;
   }
   $('tournament-type').addEventListener('change', formatCard);
-  ['tournament-type', 'court-count', 'participant-count', 'equal-games'].forEach(id => $(id).addEventListener('change', updateEqualGamesInfo));
+  ['tournament-type', 'court-count', 'participant-count', 'equal-games', 'court-flow'].forEach(id => $(id).addEventListener('change', updateEqualGamesInfo));
+  // Court by court: the late-player list follows the names typed on the setup screen.
+  let lateTimer = null;
+  const lateRefresh = () => { clearTimeout(lateTimer); lateTimer = setTimeout(renderLatePicker, 150); };
+  ['tournament-type', 'court-count', 'participant-count', 'court-flow'].forEach(id => $(id).addEventListener('change', lateRefresh));
+  $('participant-grid').addEventListener('input', lateRefresh);
+  $('participant-grid').addEventListener('focusout', lateRefresh);
+  renderLatePicker();
   updateEqualGamesInfo();
   $('tipLink').addEventListener('click', e => {
     setMenu(false); showScreen('setup-screen'); sync();

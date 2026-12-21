@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0 – 2026-12-21
+
+- Americano and Team Americano: **Court by court** option (on by default). The whole bracket is prepared at the start (no teammate twice; equal matches when "Equal games" is on, rest points when it is off) and followed match by match. Each court submits its own score and takes the next bracket match whose players are all here and free; every court shows its "Next on this court" match, which is kept for it.
+- **Late players**: tick them on the setup screen (they rest first), or mark someone late during play. Their matches are pushed back until they arrive. If no bracket match fits a free court, a new match is made from the players who are resting – fresh teammates only, those who have waited longest first, and never 3 players straight back together from the same match – and the rest of the bracket is rebuilt so everyone still plays exactly their number of matches with no repeated teammate. When nothing can be played without the late players, all courts pause.
+- Matches are numbered in the order they start and shown in Match history in rounds of one match per court; when a round is complete, those not in it get rest points (matchmaking total only). Scores can be corrected; standings are rebuilt from the match list.
+- Americano brackets never repeat a teammate (the schedule is rebuilt until none repeats).
+
 ## 1.4.0 – 2026-11-09
 
 - Tournament tables (live, archive, champion, titles, backup, shared page, Record past) are ordered by average actual points per match, then win %, then the difference from matches played. Points lost and the difference count matches played only. Total points (with rest points and multipliers) are shown as "Matchmaking pts" and only used to pair players for the next rounds.
