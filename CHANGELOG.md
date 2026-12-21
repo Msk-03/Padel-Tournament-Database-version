@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.3 – 2026-12-21
+
+- The picture header now shows on computers and tablets too. The bottom bar stays phone-only.
+
 ## 1.7.2 – 2026-12-21
 
 - Phones: picture behind the page title, and a floating bottom bar.

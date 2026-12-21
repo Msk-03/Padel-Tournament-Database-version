@@ -1033,3 +1033,10 @@ body.tv .match-center:not(:has(.vh-now)) .view-standings{grid-column:1/-1}
   .main{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
   #toast{bottom:96px}
 }
+
+/* the picture header is for computers and tablets too; only the bottom bar is phone-only */
+@media (min-width:760px){
+  .main:has(#tournament-screen.hidden):has(#archive-view-screen.hidden) .head-row{align-items:flex-end;min-height:280px;padding:28px 30px;border-radius:22px;color:#fff;
+    background:linear-gradient(90deg,rgba(11,18,32,.93) 0%,rgba(11,18,32,.55) 42%,rgba(11,18,32,0) 70%),url(assets/hero.jpg) 60% 22%/cover #0B1220}
+  .main:has(#tournament-screen.hidden):has(#archive-view-screen.hidden) .head-row .page-sub{color:#DBEAFE}
+}
