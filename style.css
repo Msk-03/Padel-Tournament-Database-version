@@ -904,6 +904,7 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.6;cursor:pointer}
 
 /* Leaderboard: Total pts next to the average; the hybrid-only pairing column */
 .leaderboard-table:not(.is-hybrid) .hyb-col{display:none}
+.leaderboard-table.no-rest .mm-col{display:none}
 .leaderboard-table td.tot-col{font-weight:600}
 .upc-row{display:grid;grid-template-columns:4.2em 1fr;gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.4}
 .upc-row:first-of-type{border-top:0}

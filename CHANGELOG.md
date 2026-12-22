@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0 – 2026-12-22
+
+- Americano and Team Americano (including court by court): no more rest points. Only points scored count and the highest average wins.
+- Their tables show one points column, "Total pts"; "Matchmaking pts" is gone.
+- Tournaments saved earlier no longer show rest awards, and unfinished ones drop them from their totals when resumed.
+
 ## 1.9.1 – 2026-12-22
 
 - Fixed: after merging two players, editing an earlier round could use the old name again for partner history. The rename now covers undo snapshots, hybrid challenge history and actions not uploaded yet.

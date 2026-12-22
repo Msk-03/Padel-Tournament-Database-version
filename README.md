@@ -20,7 +20,8 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **1–8 courts**, match targets of 8 / 16 / 20 / 24 / 32 points
 - **Live scoring** with automatic re-ranking after each round and byes handled for you
 - **Leaderboard** ordered by average actual points per match, then win %, then points difference (Beat the Box keeps box order first). Actual points are match points at 1.0x; "Matchmaking pts" (with rest points and multipliers) are only used for pairing
-- **Fair rest points:** from 1.0x scores, a resting player gets the round's base score (total points scored ÷ players who played) if they haven't played yet, (base score + their score) ÷ 2 after one game, or their own average after two or more; then times the multiplier of the court their standing puts them on
+- **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
+- **Fair rest points** (other formats): from 1.0x scores, a resting player gets the round's base score (total points scored ÷ players who played) if they haven't played yet, (base score + their score) ÷ 2 after one game, or their own average after two or more; then times the multiplier of the court their standing puts them on
 - **Match history** and, for Americano formats, a full upcoming-rounds schedule
 - **Archive:** every tournament auto-saves; resume, review or delete it later
 - **Online database (new):** tournaments sync to Postgres, so the archive is the same on every phone and laptop and survives clearing the browser

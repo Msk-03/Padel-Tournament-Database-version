@@ -722,8 +722,8 @@
          late player, all courts pause.
        - Each busy court shows "Next on this court"; that match is reserved for it and is what it gets.
        Matches are numbered in the order they start and shown in Match history in rounds of one match
-       per court. When a round is complete, those not in it get their rest points (matchmaking total
-       only). Standings and history are rebuilt from the match list after every change. */
+       per court. When a round is complete, those not in it have a rest counted (no rest points).
+       Standings and history are rebuilt from the match list after every change. */
     let flowMode = false;
     let flowQueue = [];     // { id, status 'planned'|'playing'|'done', p1..p4, ids | team1Id/team2Id, pinCourt, court, no, round, slot, score1, score2, seq }
     let lateIds = [];       // participant ids not here yet
@@ -1014,16 +1014,11 @@
             if (!roundScores.has(m.round)) roundScores.set(m.round, []);
             roundScores.get(m.round).push([t1, t2]);
             left.set(m.round, left.get(m.round) - 1);
-            // Round complete: everyone who wasn't in it gets rest points (matchmaking total only).
+            // Round complete: count a rest for everyone who wasn't in it (Americano has no rest points).
             if (left.get(m.round) === 0) {
-                const base = computeRoundBaseScore(roundScores.get(m.round));
                 participants.filter(p => !inRound.get(m.round).has(p.id)).forEach(p => {
-                    const award = computeByeAward(p, base);
                     p.byeCount++;
                     p.lastByeRound = m.round;
-                    p.points = exactPts(p.points + award.awarded);
-                    p.pointsLost = exactPts(p.pointsLost + award.conceded);
-                    log.byesApplied.push({ name: p.name, pts: award.awarded, calculation: award.note, base: award.base, court: award.court, mult: award.mult });
                 });
             }
         });
@@ -2179,6 +2174,7 @@
             const unit = isTeam ? "Team(s)" : "Player(s)";
             const restLines = sittingOutThisRound.map(s => {
                 const p = participants.find(x => x.id === s.id) || s;
+                if (isAmericanoFormat()) return p.name;
                 const a = (format === 'hybrid' && hybridState && hybridState.roundType === 'challenge')
                     ? (hybridChallengeRestAward(p) || { awarded: null, note: 'paid after the next challenge round: own challenge score' })
                     : computeByeAward(p);
@@ -2186,7 +2182,7 @@
             }).join(', ');
             html += `<div class="bye-list">
                 <strong>Resting This Round (${unit} on Bye):</strong> ${restLines}<br>
-                <small style="color:var(--text-muted)">Guaranteed to play next round. Rest points (1.0x scores): no games yet = this round's base score (total points scored ÷ players who played); 1 game = (base score + their score) ÷ 2; 2+ games = their average.${format === 'super-mexicano' ? ' Then times the multiplier of the court their current standing puts them on.' : ''}</small>
+                <small style="color:var(--text-muted)">Guaranteed to play next round. ${isAmericanoFormat() ? 'No rest points: only points scored count, and the highest average wins.' : `Rest points (1.0x scores): no games yet = this round's base score (total points scored ÷ players who played); 1 game = (base score + their score) ÷ 2; 2+ games = their average.${format === 'super-mexicano' ? ' Then times the multiplier of the court their current standing puts them on.' : ''}`}</small>
             </div>`;
         }
 
@@ -2443,6 +2439,7 @@
             if (!original) return;
             original.byeCount++;
             original.lastByeRound = currentRound;
+            if (isAmericanoFormat()) return;   // only points actually scored count
             original.points = exactPts(original.points + award.awarded);
             original.pointsLost = exactPts(original.pointsLost + award.conceded);
 
@@ -2591,6 +2588,7 @@
 
         const tbody = document.getElementById('leaderboard-body');
         tbody.closest('table').classList.toggle('is-hybrid', format === 'hybrid');
+        tbody.closest('table').classList.toggle('no-rest', isAmericanoFormat());
         tbody.innerHTML = displayList.map((p, idx) => {
             const diff = shownDiff(actualPts(p), actualLost(p));
             const diffSign = diff > 0 ? '+' : '';
@@ -2667,7 +2665,7 @@
                     </div>`;
                 });
 
-                if (r.byesApplied && r.byesApplied.length > 0) {
+                if (!isAmericanoFormat() && r.byesApplied && r.byesApplied.length > 0) {
                     html += `<div style="margin-top: 5px; font-size: 13px; color: var(--text-muted)">
                         <strong>Rests Awarded:</strong> ${r.byesApplied.map(b => b.name + ' (+' + fmtPts(b.pts) + ' via ' + b.calculation + ')').join(', ')}
                     </div>`;
@@ -2865,6 +2863,10 @@
         editingRound = null;
         // Tournaments saved before raw scores were tracked: rebuild them as points minus earlier rest awards.
         participants.forEach(p => { p.rawPoints = getRawPoints(p, matchHistoryLog); });
+        if (isAmericanoFormat()) participants.forEach(p => {
+            p.points = p.rawPoints;
+            if (typeof p.rawPointsLost === 'number') p.pointsLost = p.rawPointsLost;
+        });
     }
 
     // Draw the tournament that is in the engine.
@@ -3089,6 +3091,7 @@
         let displayList = rankStandings(t.participants || t.players || [], t.format);
 
         document.getElementById('view-archive-leaderboard').closest('table').classList.toggle('is-hybrid', t.format === 'hybrid');
+        document.getElementById('view-archive-leaderboard').closest('table').classList.toggle('no-rest', isAmericanoFormat(t.format));
         document.getElementById('view-archive-leaderboard').innerHTML = displayList.map((p, idx) => {
             const diff = shownDiff(actualPts(p), actualLost(p));
             const diffSign = diff > 0 ? '+' : '';
@@ -3139,7 +3142,7 @@
                 </div>`;
             });
 
-            if (r.byesApplied && r.byesApplied.length > 0) {
+            if (!isAmericanoFormat(t.format) && r.byesApplied && r.byesApplied.length > 0) {
                 html += `<div style="margin-top: 5px; font-size: 13px; color: var(--text-muted)">
                     <strong>Rests Awarded:</strong> ${r.byesApplied.map(b => b.name + ' (+' + fmtPts(b.pts) + ' via ' + b.calculation + ')').join(', ')}
                 </div>`;
