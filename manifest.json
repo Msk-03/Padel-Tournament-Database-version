@@ -5,8 +5,8 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#c4dedd",
-  "theme_color": "#0f8089",
+  "background_color": "#F8FAFC",
+  "theme_color": "#F8FAFC",
   "icons": [
     { "src": "padel_app_icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "padel_app_icon_512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

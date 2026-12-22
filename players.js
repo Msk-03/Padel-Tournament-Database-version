@@ -574,32 +574,44 @@ window.Players = (() => {
         return [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
     }
 
-    // Replace one name with another everywhere it appears in a saved tournament.
+    // Replace one name with another everywhere it appears in a saved tournament, including the
+    // undo snapshots (used when an earlier round is edited) and actions not uploaded yet.
     function renameInRecord(t, fromKey, toName) {
+        const team = TEAM_FORMATS.includes(t.format);
         const swap = n => (typeof n === 'string' && keyOf(n) === fromKey ? toName : n);
         const swapTeamText = txt => typeof txt !== 'string' ? txt
             : keyOf(txt) === fromKey ? toName : txt.split(' & ').map(swap).join(' & ');
+        // Keys are a name, or a pair of names in alphabetical order ("a:::b").
         const swapKeys = obj => obj && typeof obj === 'object' && !Array.isArray(obj)
-            ? Object.fromEntries(Object.entries(obj).map(([k, v]) => [k.split(':::').map(swap).join(':::'), Array.isArray(v) ? v.map(swap) : swap(v)])) : obj;
+            ? Object.fromEntries(Object.entries(obj).map(([k, v]) => [k.split(':::').map(swap).sort().join(':::'), Array.isArray(v) ? v.map(swap) : swap(v)])) : obj;
         const swapMatch = m => { if (m) ['p1', 'p2', 'p3', 'p4'].forEach(f => { if (m[f]) m[f] = swap(m[f]); }); };
-        (t.participants || t.players || []).forEach(p => { p.name = swap(p.name); });
+        // The engine state: the tournament itself and each undo snapshot of it.
+        const swapState = s => {
+            (s.participants || s.players || []).forEach(p => { p.name = swap(p.name); });
+            (s.roundActiveMatches || []).forEach(swapMatch);
+            (s.flowQueue || []).forEach(swapMatch);
+            (s.sittingOutThisRound || []).forEach(x => { if (x) x.name = swap(x.name); });
+            ['partnerCountMatrix', 'lastPartnerRound', 'teamOpponentCount', 'lastTeamOpponentRound'].forEach(f => { if (s[f]) s[f] = swapKeys(s[f]); });
+            const h = s.hybridState;
+            if (!h) return;
+            ['lastPartner', 'lastOpponents', 'phasePartners', 'phaseOpponents'].forEach(f => { if (h[f]) h[f] = swapKeys(h[f]); });
+            if (h.prevChallenge) ['partners', 'opponents'].forEach(f => { h.prevChallenge[f] = swapKeys(h.prevChallenge[f]); });
+        };
+        swapState(t);
+        (t.roundSnapshots || []).forEach(swapState);
         t.winner = swapTeamText(t.winner);
         (t.matchHistory || []).forEach(r => {
             (r.matches || []).forEach(m => { m.team1 = swapTeamText(m.team1); m.team2 = swapTeamText(m.team2); });
             (r.byesApplied || []).forEach(b => { b.name = swap(b.name); });
         });
-        (t.roundActiveMatches || []).forEach(swapMatch);
-        (t.flowQueue || []).forEach(swapMatch);
-        (t.sittingOutThisRound || []).forEach(x => { if (x) x.name = swap(x.name); });
         (t.fullPrecomputedSchedule || []).forEach(r => { (r.matches || []).forEach(swapMatch); (r.byes || []).forEach(x => { if (x) x.name = swap(x.name); }); });
-        (t.roundSnapshots || []).forEach(sn => {
-            (sn.participants || []).forEach(p => { p.name = swap(p.name); });
-            (sn.roundActiveMatches || []).forEach(swapMatch);
-            (sn.flowQueue || []).forEach(swapMatch);
-            (sn.sittingOutThisRound || []).forEach(x => { if (x) x.name = swap(x.name); });
+        // Pending actions identify a match by its names (same form as matchKey in app.js).
+        const swapMatchKey = k => k.split('|').map(side => (team ? [side] : side.split('&')).map(swap).sort().join('&')).sort().join('|');
+        (t._ops || []).forEach(op => {
+            if (op.t === 'court') op.key = swapMatchKey(op.key);
+            if (op.t === 'round') op.keys = op.keys.map(swapMatchKey);
+            if (op.t === 'edit') op.keys = op.keys.map(k => k.split('|').map(swapTeamText).join('|'));
         });
-        ['partnerCountMatrix', 'lastPartnerRound', 'teamOpponentCount', 'lastTeamOpponentRound'].forEach(f => { if (t[f]) t[f] = swapKeys(t[f]); });
-        if (t.hybridState) ['lastPartner', 'lastOpponents', 'phasePartners', 'phaseOpponents'].forEach(f => { if (t.hybridState[f]) t.hybridState[f] = swapKeys(t.hybridState[f]); });
         t.updatedAt = new Date().toISOString();
         delete t._synced;
     }
@@ -631,23 +643,41 @@ window.Players = (() => {
         $('merge-preview').textContent = msg;
         $('merge-go').disabled = !ok;
     }
-    function doMerge() {
-        const people = new Map(allPeople(ui.kind).map(p => [p.key, p]));
+    async function doMerge() {
+        let people = new Map(allPeople(ui.kind).map(p => [p.key, p]));
         const keep = people.get($('merge-keep').value), from = people.get($('merge-from').value);
         if (!keep || !from || keep === from || [...from.ids].some(id => keep.ids.has(id))) return;
         if (!confirm(`Merge “${from.name}” into “${keep.name}”?`)) return;
         // The live tournament is saved first, then reloaded with the new name.
         const liveId = typeof tournamentId !== 'undefined' && participants.length && !isTournamentFinished ? tournamentId : null;
         if (liveId) autoSaveCurrentTournament();
-        const list = getSavedTournaments();
-        list.filter(t => from.ids.has(t.id)).forEach(t => renameInRecord(t, from.key, keep.name));
-        saveTournamentsToStorage(list);
+        $('merge-go').disabled = true;
+        // Start from the latest copies, so another device's newer save doesn't undo the rename.
+        await CloudSync.syncNow();
+        people = new Map(allPeople(ui.kind).map(p => [p.key, p]));
+        const ids = people.has(from.key) ? people.get(from.key).ids : new Set();
+        if (!ids.size || [...ids].some(id => people.has(keep.key) && people.get(keep.key).ids.has(id))) return mergePreview();
+        // Tournaments trimmed to save space can't be uploaded, so fetch their full copies first.
+        const full = new Map();
+        for (const t of getSavedTournaments().filter(t => ids.has(t.id) && t._slim)) {
+            const rec = await CloudSync.fetchOne(t.id);
+            if (!rec) {
+                $('merge-preview').textContent = `Couldn't download “${t.name}” from the online database. Nothing was changed. Check the connection and try again.`;
+                $('merge-go').disabled = false;
+                return;
+            }
+            full.set(t.id, rec);
+        }
+        if (!$('mergeDialog').open) return;   // cancelled while downloading
+        const list = getSavedTournaments().map(t => full.get(t.id) || t);
+        list.filter(t => ids.has(t.id)).forEach(t => renameInRecord(t, from.key, keep.name));
+        if (!CloudSync.writeLocal(list)) return;   // out of storage: nothing was written
         // Photo and details follow the player if the kept name has none.
         const ph = CloudSync.getPhoto(ui.kind, from.key);
         if (ph) { if (!CloudSync.getPhoto(ui.kind, keep.key)) CloudSync.setPhoto(ui.kind, keep.key, ph); CloudSync.setPhoto(ui.kind, from.key, null); }
         const pr = CloudSync.getProfile(ui.kind, from.key);
         if (pr) { if (!CloudSync.getProfile(ui.kind, keep.key)) CloudSync.setProfile(ui.kind, keep.key, pr); CloudSync.setProfile(ui.kind, from.key, { nickname: '', side: '' }); }
-        if (liveId && from.ids.has(liveId)) {
+        if (liveId && ids.has(liveId)) {
             const screens = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen', 'live-video-screen'];
             resumeTournamentById(liveId);
             screens.forEach(id => document.getElementById(id).classList.toggle('hidden', id !== 'players-screen'));

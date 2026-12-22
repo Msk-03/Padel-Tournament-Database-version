@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.1 – 2026-12-22
+
+- Fixed: after merging two players, editing an earlier round could use the old name again for partner history. The rename now covers undo snapshots, hybrid challenge history and actions not uploaded yet.
+- Fixed: merging players did not upload tournaments that had been trimmed to save space on the device. Their full copies are now downloaded first.
+- Merging now syncs first, so a newer copy from another device doesn't undo the rename.
+- Installed app: the splash and title-bar colours match the current theme.
+- README brought up to date.
+
 ## 1.9.0 – 2026-12-22
 
 - **Watch live** is now a screen inside the app (`#/watch`): navigation stays visible; it shows only the view selection, viewer numbers and the video. Scores were removed. `watch.html` redirects there.

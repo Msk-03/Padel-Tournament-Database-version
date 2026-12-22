@@ -530,6 +530,12 @@ window.CloudSync = (() => {
         queueSave();
     }
 
+    // The database's full copy of one tournament (not stored here), or null if it can't be fetched.
+    async function fetchOne(id) {
+        try { return (await fetchFull([id]))[0] || null; }
+        catch (e) { return null; }
+    }
+
     // Re-download a tournament that was trimmed to save space, before resuming it.
     async function loadFull(id) {
         try {
@@ -581,5 +587,5 @@ window.CloudSync = (() => {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => syncNow());
     else syncNow();
 
-    return { getProfile, setProfile, mayChangeProfile, MASTER_ONLY, mayDeleteTournament, mayChangePhoto, isMaster, getPhoto, setPhoto, writeLocal, queueSave, queueDelete, loadFull, syncNow, setKey, status, hasKey: () => !!getKey(), canWrite, state };
+    return { getProfile, setProfile, mayChangeProfile, MASTER_ONLY, mayDeleteTournament, mayChangePhoto, isMaster, getPhoto, setPhoto, writeLocal, queueSave, queueDelete, loadFull, fetchOne, syncNow, setKey, status, hasKey: () => !!getKey(), canWrite, state };
 })();
