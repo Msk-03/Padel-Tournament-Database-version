@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.14.5 – 2026-12-28
+
+- Updated icon (ball with a seam) for the browser tab and installed app. The original logo is back beside "PadelCenter".
+
+## 1.14.4 – 2026-12-28
+
+- The new icon is also the logo beside "PadelCenter" (app and shared page). Menu icons are unchanged.
+
+## 1.14.3 – 2026-12-28
+
+- New app icon on a #123B70 background, for the browser tab and the installed app.
+
+## 1.14.2 – 2026-12-28
+
+- Fixed: a deleted tournament could be saved again by a screen or device that still had it open, bringing its players back into Player stats. A deleted tournament now stays deleted everywhere.
+
 ## 1.14.1 – 2026-12-28
 
 - Player cards: the win streak sits on the left edge of the card, larger, instead of beside the name.

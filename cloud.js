@@ -130,7 +130,7 @@ window.CloudSync = (() => {
     // something is in the online database. Things only on this device can always be deleted.
     const isMaster = () => signedIn() && state.role === 'master';
     const MASTER_ONLY = 'Only the master can delete or change things saved in the online database. Ask the person who holds it.';
-    function mayDeleteTournament(rec) { return !rec || !rec._synced || state.api === 'none' || isMaster(); }
+    function mayDeleteTournament(rec) { return !rec || (!rec._synced && !rec._base) || state.api === 'none' || isMaster(); }
     function mayChangePhoto(kind, name) {
         const p = readPhotos()[photoKey(kind, name)];
         return !p || !p.data || !p.synced || state.api === 'none' || isMaster();
@@ -377,6 +377,13 @@ window.CloudSync = (() => {
                         if (typeof window.reloadOpenTournament === 'function') window.reloadOpenTournament(id);
                         continue;
                     }
+                    // Deleted elsewhere: remove this device's copy.
+                    if (e.status === 410) {
+                        writeLocal(getSavedTournaments().filter(t => t.id !== id));
+                        if (typeof window.discardTournament === 'function') window.discardTournament(id);
+                        anyStale = true;
+                        break;
+                    }
                     // A rejected tournament must not hold up the others.
                     if (e.status === 400 || e.status === 413) { state.notice = e.message; break; }
                     if (e.status !== 403) throw e;
@@ -469,9 +476,13 @@ window.CloudSync = (() => {
         // Uploaded before but gone from the database. Remove only those the database lists as deleted;
         // anything else (e.g. after a restore from an older point) stays on this device.
         // An empty database is treated as new or reset, so local copies are uploaded again.
+        // Deleted ones go from this device too, including unsent changes and the one on screen.
         const gone = local.filter(t => t._synced && !remoteIds.has(t.id) && t.id !== open);
         const freshDatabase = remote.length === 0;
-        const missing = gone.filter(t => freshDatabase || removedThere.has(t.id));
+        const dead = local.filter(t => removedThere.has(t.id));
+        const missing = [...dead, ...gone.filter(t => freshDatabase && !removedThere.has(t.id))];
+        dead.forEach(t => { if (typeof window.discardTournament === 'function') window.discardTournament(t.id); });
+        if (open && removedThere.has(open) && typeof window.discardTournament === 'function') window.discardTournament(open);
 
         if (!need.length && !missing.length) return false;
         const fresh = need.length ? await fetchFull(need) : [];

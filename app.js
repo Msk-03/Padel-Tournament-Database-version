@@ -2420,6 +2420,28 @@
         updateArchiveCountBadge();
     }
 
+    // Drops a deleted tournament from the screen and memory, so nothing can save it again.
+    function unloadTournament(id) {
+        if (!id || id !== tournamentId) return false;
+        const showing = !document.getElementById('tournament-screen').classList.contains('hidden');
+        rememberActive(null);
+        tournamentId = '';
+        participants = [];
+        roundActiveMatches = [];
+        sittingOutThisRound = [];
+        matchHistoryLog = [];
+        isTournamentFinished = false;
+        document.getElementById('tournament-screen').classList.add('hidden');
+        return showing;
+    }
+
+    // Called by sync when another device has deleted a tournament.
+    window.discardTournament = id => {
+        if (!unloadTournament(id)) return;
+        document.getElementById('setup-screen').classList.remove('hidden');
+        if (window.showToast) window.showToast('This tournament was deleted on another device.');
+    };
+
     function resetTournament() {
         if (!tournamentId) return;
         const rec = getSavedTournaments().find(t => t.id === tournamentId);
@@ -2430,13 +2452,7 @@
         rememberActive(null);
         saveTournamentsToStorage(getSavedTournaments().filter(t => t.id !== id));
         if (window.CloudSync) CloudSync.queueDelete(id);
-        tournamentId = '';
-        participants = [];
-        roundActiveMatches = [];
-        sittingOutThisRound = [];
-        matchHistoryLog = [];
-        isTournamentFinished = false;
-        document.getElementById('tournament-screen').classList.add('hidden');
+        unloadTournament(id);
         document.getElementById('setup-screen').classList.remove('hidden');
         updateArchiveCountBadge();
     }
@@ -2734,6 +2750,7 @@
         if (id === activeTournamentId()) rememberActive(null);
         saveTournamentsToStorage(list);
         if (window.CloudSync) CloudSync.queueDelete(id);
+        unloadTournament(id);
         renderSavedTournamentsList();
     }
 

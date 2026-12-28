@@ -54,6 +54,10 @@ async function save(sql, request, role) {
   // baseVersion: the database version this device built its changes on.
   const base = typeof record.baseVersion === 'string' ? record.baseVersion : null;
 
+  // A deleted tournament stays deleted, whatever copy another screen or device still holds.
+  const [removed] = await sql`SELECT 1 AS x FROM deleted_tournaments WHERE id = ${t.id}`;
+  if (removed) throw new HttpError(410, 'This tournament was deleted.');
+
   const cur = await current(sql, t.id);
   if (cur && base && cur.updated !== base && cur.updated !== t.updatedAt) return conflict(cur);
   if (cur && !base && new Date(cur.updated_at) > new Date(t.updatedAt)) return { ok: true, id: t.id, stale: true };
@@ -143,8 +147,6 @@ async function save(sql, request, role) {
     if (base && latest) return conflict(latest);
     return { ok: true, id: t.id, stale: true };
   }
-  // Saved again after a delete: it exists, so devices must not remove it.
-  await sql`DELETE FROM deleted_tournaments WHERE id = ${t.id}`;
   return { ok: true, id: t.id, stale: false };
 }
 

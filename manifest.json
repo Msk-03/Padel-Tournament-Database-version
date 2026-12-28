@@ -10,6 +10,6 @@
   "icons": [
     { "src": "padel_app_icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "padel_app_icon_512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "padel_app_icon_512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "padel_app_icon_maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
