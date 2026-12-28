@@ -121,6 +121,7 @@
         const team = TEAM_FORMATS.includes(t.format);
         const side = (a, b) => team ? esc(title(a)) : `${esc(title(a))} &amp; ${esc(title(b))}`;
         document.title = `${t.name} · standings`;
+        const runs = Rating.streaks(t.matchHistory, list.map(p => p.name), team);
         $('view-root').innerHTML = `
         <section class="detail-card">
           <div class="spotlight view-hero">
@@ -145,7 +146,7 @@
               <tbody>${list.map((p, i) => {
                   const diff = show(act(p)) - show(lost(p));
                   return `<tr class="${i === 0 ? 'view-lead' : ''}"><td><strong>${i === 0 ? '👑' : i + 1}</strong></td>
-                    <td><button class="view-name vh-pick" data-k="${esc(keyOf(p.name))}" title="Show their matches">${avatar(p.name, kind)}<strong>${esc(title(p.name))}</strong></button></td>
+                    <td><button class="view-name vh-pick" data-k="${esc(keyOf(p.name))}" title="Show their matches">${avatar(p.name, kind)}<strong>${esc(title(p.name))}</strong></button>${Rating.badges(p.rating, runs.get(p.name))}</td>
                     <td><strong>${show(avg(p))}</strong></td><td>${show(act(p))}</td><td>${Math.round(win(p) * 100)}%</td><td style="color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'}">${diff > 0 ? '+' : ''}${diff}</td>
                     <td class="vt-wide">${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</td><td class="vt-wide">${p.roundsPlayed || 0}</td></tr>`;
               }).join('')}</tbody>

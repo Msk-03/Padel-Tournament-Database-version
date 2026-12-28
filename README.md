@@ -20,6 +20,8 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **1–8 courts**, match targets of 8 / 16 / 20 / 24 / 32 points
 - **Live scoring** with automatic re-ranking after each round and byes handled for you
 - **Leaderboard** ordered by average actual points per match, then win %, then points difference (Beat the Box keeps box order first). Actual points are match points at 1.0x; "Matchmaking pts" (with rest points and multipliers) are only used for pairing
+- **Americano:** everyone partners everyone exactly once, then it ends; teams are balanced by skill rating
+- **Skill rating (0–10)** from the last 30 matches within 4 months (20 needed): 40% win rate, 25% points share, 25% titles, 10% podiums. 🔥 shows the longest win streak
 - **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
 - **Fair rest points** (other formats): from 1.0x scores, a resting player gets their own average points per match, or half the match points if they haven't played yet; then times the multiplier of the court their standing puts them on
 - **Match history** and, for Americano formats, a full upcoming-rounds schedule
@@ -118,11 +120,9 @@ A Vercel cron (see `vercel.json`) calls `/api/maintenance` once a day. While the
 
 The photo editor's **Remove background** button runs Google's MediaPipe person segmentation in the browser (Apache-2.0). The first use downloads about 10 MB from `cdn.jsdelivr.net` and `storage.googleapis.com`, which the browser then caches; the photo itself is processed on the device and never uploaded for this. Without a connection, a simpler mode removes plain, even backgrounds.
 
-### Court by court and late players (Americano formats)
+### Late players (Americano formats)
 
-With **Court by court** ticked on the setup screen, the full Americano bracket (no repeated teammates, equal matches when "Equal games" is on) is prepared and played match by match. Each court submits its own score, takes the next bracket match whose players are all present and free, and shows its next match in advance.
-
-Players ticked as late (at setup or during play) have their matches pushed back. When no planned match fits a free court, a new one is made from the free players (new teammates only, preferring a new mix but replaying the same four with swapped partners if needed), and the rest of the schedule is rebuilt so everyone still plays exactly their number of matches. A court waits only when the free players can't make a match without repeating a teammate. With exactly four players per court (for example 12 on 3 courts) some waiting can't be avoided. When nothing can be played without the late players, all courts pause until they are marked as arrived.
+Tick anyone arriving late on the setup screen, or tap their name under the courts during play. Their matches are held back and the other courts carry on; with exactly four players per court, one court stays empty while they are away. Tap **arrived** and the round on court is rearranged at once: an empty court is filled if its players are free. Held matches are played after the others. Partners never change.
 
 ### Sharing standings
 
@@ -195,6 +195,7 @@ safe.js                 Cleans names and saved text (used by the app, shared pag
 players.js              Player stats screen
 record.js               Record a past tournament (final table entry)
 names.js                Saved-name drop-down on the name boxes
+rating.js               Skill rating and win streaks
 backup.js, xlsx.js      Excel backup
 bgremove.js             Photo background removal
 view.html, view.js      Shared read-only standings page

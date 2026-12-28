@@ -169,11 +169,9 @@
         </select>
         <div class="format-card" id="formatCard"><strong id="formatCardTitle">Super Mexicano</strong><span id="formatCardText"></span></div>
         <div class="equal-games" id="equal-games-box" hidden>
-          <label class="equal-check"><input type="checkbox" id="equal-games" checked><span><b>Equal games</b> – everyone plays and rests the same number of times</span></label>
           <p class="equal-info" id="equal-games-info"></p>
-          <label class="equal-check flow-check"><input type="checkbox" id="court-flow" checked><span><b>Court by court</b> – each court submits its own score and gets its next match straight away</span></label>
           <div class="late-pick" id="late-pick-setup">
-            <p class="equal-info">Anyone arriving late? Tick them – they rest first, their matches are pushed back until they arrive, and the courts keep going with everyone else.</p>
+            <p class="equal-info">Anyone arriving late? Tick them – their matches are held back until they arrive, and the courts keep going with everyone else.</p>
             <div class="late-pick-list" id="late-pick-names"></div>
           </div>
         </div>
@@ -483,6 +481,7 @@
 </dialog>
 <script src="safe.js"></script>
 <script src="cloud.js"></script>
+<script src="rating.js"></script>
 <script src="app.js"></script>
 <script src="bgremove.js"></script>
 <script src="players.js"></script>

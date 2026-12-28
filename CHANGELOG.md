@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13.0 – 2026-12-28
+
+- Americano and Team Americano are always played round by round. Court by court and "Equal games" are removed; the highest average wins.
+- Late players: tick them at setup or tap their name during play. Their matches are held back and played later, partners unchanged. Every "late" or "arrived" tap rearranges the round on court at once.
+- A court-by-court tournament that was not finished carries on in rounds when opened. Scores of its earlier rounds can no longer be edited.
+
+## 1.12.0 – 2026-12-28
+
+- Americano: every player now partners every other player exactly once, then the tournament ends. With fewer courts than players ÷ 4 this is longer than before. With 6, 7, 10, 11 … players one pair can't be matched, so two players play one match fewer. "Equal games" now applies to Team Americano only.
+- Americano: teams are balanced by skill rating, using only changes that don't reduce the mix of opponents.
+- Skill rating out of 10 (individual formats): 40% win rate, 25% share of points won, 25% title rate, 10% podium rate, over the last 30 matches within 4 months; none under 20 matches. Fixed for the length of a tournament.
+- 🔥 after a name: longest match win streak (from 2) in tournament tables, the shared page and Player stats.
+
 ## 1.11.0 – 2026-12-28
 
 - Saved names: every name box on New tournament and Record past has a sorted list of saved players (teams in team formats). Names already entered are left out; new names can still be typed.

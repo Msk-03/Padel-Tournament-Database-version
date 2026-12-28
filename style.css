@@ -828,7 +828,7 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.6;cursor:pointer}
 .equal-games{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .equal-check{display:flex;align-items:flex-start;gap:10px;margin:0;font-size:13px;color:var(--ink);cursor:pointer}
 .equal-check input{flex-shrink:0;width:18px;height:18px;margin-top:1px;accent-color:var(--primary)}
-.equal-info{margin:6px 0 0 28px;font-size:12px;color:var(--muted)}
+.equal-info{margin:0 0 10px;font-size:12px;color:var(--muted)}
 
 /* photo editor */
 .photo-dialog form{padding:24px 22px 22px}
@@ -860,8 +860,7 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.6;cursor:pointer}
 .leaderboard-table td.mm-col{color:var(--muted);font-size:.92em}
 
 /* ---------- court by court (Americano) ---------- */
-.flow-check{margin-top:10px}
-.late-pick{margin:8px 0 0 28px}
+.late-pick{margin:8px 0 0}
 .late-pick .equal-info{margin:0 0 8px}
 .late-pick-list{display:flex;flex-wrap:wrap;gap:6px}
 .late-opt{display:inline-flex;margin:0;cursor:pointer}
@@ -870,37 +869,18 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:.6;cursor:pointer}
 .late-opt input:checked+span{background:#f59e0b;border-color:#f59e0b;color:#fff}
 .late-opt input:checked+span::before{content:"⏱ ";}
 .late-opt input:focus-visible+span{outline:2px solid var(--primary);outline-offset:2px}
-.flow-on .btn-submit{display:none}
-.flow-on .round-actions{grid-template-columns:minmax(0,1fr)}
-.flow-court{grid-template-columns:60px minmax(0,1fr) auto;grid-template-areas:"id match tag" "foot foot foot"}
-.flow-court>.court-id{grid-area:id}
-.flow-court>.match-grid{grid-area:match}
-.flow-court>.court-tag{grid-area:tag}
-.flow-foot{grid-area:foot;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding-top:12px;border-top:1px dashed var(--line)}
-.flow-next{font-size:13px;color:var(--ink);min-width:0}
-.flow-next span{display:inline-block;margin-right:6px;padding:2px 8px;border-radius:9px;background:var(--chip-green-bg);color:var(--chip-green);font-size:11px;font-weight:700}
-.flow-next small{color:var(--muted)}
-.flow-submit{min-width:170px}
-.flow-idle{grid-template-columns:60px minmax(0,1fr);grid-template-areas:none;opacity:.85}
-.flow-why{font-size:14px;color:var(--muted)}
-.flow-people p{margin:2px 0}
-.flow-none{color:var(--muted)}
 .late-chip{display:inline-flex;align-items:center;gap:6px;height:30px;margin:2px 0;padding:0 12px;border-radius:15px;border:1.5px solid var(--line);background:var(--surface);font-size:12px;font-weight:600;color:var(--ink)}
 .late-chip:hover{border-color:#f59e0b}
 .late-chip.is-late{background:#fff4e0;border-color:#f59e0b;color:#8a5300}
 [data-theme=dark] .late-chip.is-late{background:#3a2a0c;color:#ffcf7a}
 .late-chip.is-late span{color:var(--c-win);font-weight:700}
-.flow-late-pick{margin-top:8px}
-.flow-late-pick summary{cursor:pointer;font-weight:600;color:var(--num)}
-.flow-late-pick .late-pick-list{margin:8px 0 4px}
-.flow-late-pick small{color:var(--muted)}
+.late-mark{margin-top:8px}
+.late-mark summary{cursor:pointer;font-weight:600;color:var(--num)}
+.late-mark .late-pick-list{margin:8px 0 4px}
+.late-mark small{color:var(--muted)}
 @media (max-width:759px){
-  .flow-court{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"id tag" "match match" "foot foot"}
-  .flow-foot{flex-direction:column;align-items:stretch}
-  .flow-submit{width:100%}
   .late-pick{margin-left:0}
 }
-.flow-idle>.court-id,.flow-idle>.flow-why{grid-area:auto!important}
 
 /* Leaderboard: Total pts next to the average; the hybrid-only pairing column */
 .leaderboard-table:not(.is-hybrid) .hyb-col{display:none}
@@ -1091,3 +1071,10 @@ a.nav-item{text-decoration:none}
 .name-list{position:absolute;z-index:50;margin:0;padding:4px;list-style:none;max-height:240px;overflow-y:auto;overscroll-behavior:contain;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px -16px rgba(0,0,0,.35)}
 .name-list li{padding:10px 12px;border-radius:8px;font-size:15px;cursor:pointer}
 .name-list li:hover,.name-list li.active{background:var(--soft)}
+
+.late-panel p{margin:0 0 8px}
+
+/* Skill rating and win streak after a name (rating.js) */
+.rating-chip{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--soft-2);color:var(--ink);font-size:11px;font-weight:600;vertical-align:middle;white-space:nowrap}
+.streak{display:inline-block;margin-left:5px;transform:rotate(-12deg);font-size:13px;white-space:nowrap;vertical-align:middle}
+.streak b{font-size:11px;margin-left:1px}

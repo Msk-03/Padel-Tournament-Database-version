@@ -32,6 +32,7 @@ window.Players = (() => {
             if (kind !== ui.kind || (!t.isFinished && !ui.includeUnfinished)) continue;
             if ((ui.from && (t.date || '') < ui.from) || (ui.to && (t.date || '9999') > ui.to)) continue;
             const order = ranked(t), seen = new Set();
+            const runs = Rating.streaks(t.matchHistory, order.map(p => p.name), kind === 'team');
             // 1.0x points: match points with no multipliers and no rest points. Older saves without
             // rawPoints: total points minus rest awards from the match history.
             const restPts = name => (t.matchHistory || []).reduce((n, r) =>
@@ -52,10 +53,11 @@ window.Players = (() => {
                 rec.events.push({
                     id: t.id, tName: t.name, date: t.date || '', format: t.format, finished: !!t.isFinished,
                     rank: i + 1, field: order.length, points: p.points || 0, lost: p.pointsLost || 0, raw: rawOf(p), rawLost: rawLostOf(p),
-                    played: p.roundsPlayed || 0, wins: p.wins || 0, ties: p.ties || 0, losses: p.losses || 0
+                    streak: runs.get(p.name) || 0, played: p.roundsPlayed || 0, wins: p.wins || 0, ties: p.ties || 0, losses: p.losses || 0
                 });
             });
         }
+        const ratings = Rating.compute(getSavedTournaments()); // current rating, whatever period is shown
         const rows = [...people.values()].map(r => {
             const sum = f => exact(r.events.reduce((n, e) => n + e[f], 0));
             const wins = sum('wins'), ties = sum('ties'), losses = sum('losses'), decided = wins + ties + losses;
@@ -64,6 +66,8 @@ window.Players = (() => {
             return {
                 ...r,
                 tournaments: r.events.length,
+                rating: r.kind === 'player' && ratings.has(r.key) ? ratings.get(r.key).rating : null,
+                streak: Math.max(0, ...r.events.map(e => e.streak)),
                 titles: fin.filter(e => e.rank === 1).length,
                 podiums: fin.filter(e => e.rank <= 3).length,
                 played: sum('played'), wins, ties, losses,
@@ -137,7 +141,7 @@ window.Players = (() => {
         return `<article class="pl-row pl-card ${selected ? 'open' : ''} ${photoOf(r) ? 'with-photo' : ''}" data-key="${esc(r.key)}" tabindex="0" role="button" aria-expanded="${selected}">
             ${avatar(r)}
             <div class="pl-card-body">
-                <h3 class="pl-name">${crown}<span class="pl-first">${esc(first)}</span> <strong>${esc(last)}</strong>${prof && prof.side ? `<span class="pl-side" title="${SIDE_LABEL[prof.side]}">${SIDE_SHORT[prof.side]}</span>` : ''}</h3>
+                <h3 class="pl-name">${crown}<span class="pl-first">${esc(first)}</span> <strong>${esc(last)}</strong>${Rating.badges(r.rating, r.streak)}${prof && prof.side ? `<span class="pl-side" title="${SIDE_LABEL[prof.side]}">${SIDE_SHORT[prof.side]}</span>` : ''}</h3>
                 ${prof && prof.nickname ? `<p class="pl-nick">“${esc(prof.nickname)}”</p>` : ''}
                 <dl class="pl-mini">
                     <div><dt>Win %</dt><dd class="pl-win">${r.winPct.toFixed(0)}%</dd></div>
@@ -176,6 +180,7 @@ window.Players = (() => {
                 <div class="pl-hero-text">
                     <p class="pl-eyebrow">${r.rank === 1 ? '👑 ' : ''}#${r.rank} · ${group}</p>
                     <h3 class="pl-hero-name">${esc(first)}<strong>${esc(last)}</strong></h3>
+                    ${Rating.badges(r.rating, r.streak) ? `<div>${Rating.badges(r.rating, r.streak)}</div>` : ''}
                     ${prof && (prof.nickname || prof.side) ? `<p class="pl-hero-nick">${prof.nickname ? `“${esc(prof.nickname)}”` : ''}${prof.nickname && prof.side ? ' · ' : ''}${prof.side ? SIDE_LABEL[prof.side] : ''}</p>` : ''}
                     <dl class="pl-hero-stats">
                         <div><dt>Events</dt><dd>${r.tournaments}</dd></div>
