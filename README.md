@@ -21,7 +21,7 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **Live scoring** with automatic re-ranking after each round and byes handled for you
 - **Leaderboard** ordered by average actual points per match, then win %, then points difference (Beat the Box keeps box order first). Actual points are match points at 1.0x; "Matchmaking pts" (with rest points and multipliers) are only used for pairing
 - **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
-- **Fair rest points** (other formats): from 1.0x scores, a resting player gets the round's base score (total points scored ÷ players who played) if they haven't played yet, (base score + their score) ÷ 2 after one game, or their own average after two or more; then times the multiplier of the court their standing puts them on
+- **Fair rest points** (other formats): from 1.0x scores, a resting player gets their own average points per match, or half the match points if they haven't played yet; then times the multiplier of the court their standing puts them on
 - **Match history** and, for Americano formats, a full upcoming-rounds schedule
 - **Archive:** every tournament auto-saves; resume, review or delete it later
 - **Online database (new):** tournaments sync to Postgres, so the archive is the same on every phone and laptop and survives clearing the browser
@@ -122,7 +122,7 @@ The photo editor's **Remove background** button runs Google's MediaPipe person s
 
 With **Court by court** ticked on the setup screen, the full Americano bracket (no repeated teammates, equal matches when "Equal games" is on) is prepared and played match by match. Each court submits its own score, takes the next bracket match whose players are all present and free, and shows its next match in advance.
 
-Players ticked as late (at setup or during play) have their matches pushed back. When no bracket match fits a free court, a new match is made from the resting players (fresh teammates only, never 3 players straight back together from the same match), and the rest of the bracket is rebuilt so everyone still plays exactly their number of matches. When nothing can be played without the late players, all courts pause until they are marked as arrived.
+Players ticked as late (at setup or during play) have their matches pushed back. When no planned match fits a free court, a new one is made from the free players (new teammates only, preferring a new mix but replaying the same four with swapped partners if needed), and the rest of the schedule is rebuilt so everyone still plays exactly their number of matches. A court waits only when the free players can't make a match without repeating a teammate. With exactly four players per court (for example 12 on 3 courts) some waiting can't be avoided. When nothing can be played without the late players, all courts pause until they are marked as arrived.
 
 ### Sharing standings
 
@@ -194,6 +194,7 @@ cloud.js                Storage on the device + sync with the online database
 safe.js                 Cleans names and saved text (used by the app, shared page and server)
 players.js              Player stats screen
 record.js               Record a past tournament (final table entry)
+names.js                Saved-name drop-down on the name boxes
 backup.js, xlsx.js      Excel backup
 bgremove.js             Photo background removal
 view.html, view.js      Shared read-only standings page

@@ -1086,3 +1086,8 @@ a.nav-item{text-decoration:none}
   .mobile-bar .mobile-actions .icon-btn,.mobile-bar .menu-btn{width:36px;height:36px}
   .mobile-bar .brand-sm .brand-name{font-size:18px}
 }
+
+/* Saved-name drop-down (names.js) */
+.name-list{position:absolute;z-index:50;margin:0;padding:4px;list-style:none;max-height:240px;overflow-y:auto;overscroll-behavior:contain;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px -16px rgba(0,0,0,.35)}
+.name-list li{padding:10px 12px;border-radius:8px;font-size:15px;cursor:pointer}
+.name-list li:hover,.name-list li.active{background:var(--soft)}

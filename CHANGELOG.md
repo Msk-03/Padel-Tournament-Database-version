@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0 – 2026-12-28
+
+- Saved names: every name box on New tournament and Record past has a sorted list of saved players (teams in team formats). Names already entered are left out; new names can still be typed.
+- Court by court: rewritten matchmaking to cut court waiting time. A free court can take any four free players who make a valid match, several empty courts are filled together, and nobody is reserved while a court is empty. Teammates still never repeat and match counts are unchanged.
+- Rest points (not Americano): a resting player now gets their own average after any number of matches; half the match points if none played.
+
 ## 1.10.0 – 2026-12-22
 
 - Americano and Team Americano (including court by court): no more rest points. Only points scored count and the highest average wins.
