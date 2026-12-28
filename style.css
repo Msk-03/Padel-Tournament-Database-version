@@ -1078,3 +1078,32 @@ a.nav-item{text-decoration:none}
 .rating-chip{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--soft-2);color:var(--ink);font-size:11px;font-weight:600;vertical-align:middle;white-space:nowrap}
 .streak{display:inline-block;margin-left:5px;transform:rotate(-12deg);font-size:13px;white-space:nowrap;vertical-align:middle}
 .streak b{font-size:11px;margin-left:1px}
+
+/* ---------- accounts ---------- */
+.db-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
+.db-row .club-card{grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:10px}
+.db-row .club-chev{display:none}
+.account-btn{position:relative;display:grid;place-items:center;width:46px;border-radius:12px;background:var(--surface);color:var(--num)}
+.account-btn:hover{box-shadow:0 0 0 1px var(--line)}
+.account-btn svg{width:20px;height:20px}
+.account-btn.signed-in,#accountBtnMobile.signed-in{background:var(--chip-green-bg);box-shadow:0 0 0 1px var(--primary)}
+#streamBtn{margin-top:8px}
+.club-card:disabled,#streamBtnMobile:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
+@media(min-width:760px) and (max-width:1179px){.db-row{grid-template-columns:auto;justify-items:center}.db-row .club-card{display:flex;padding:0}.account-btn{width:50px;height:44px}}
+.account-body{position:relative;padding:26px 24px 24px}
+.sync-dialog .account-body form{position:static;padding:0}
+.account-body [hidden]{display:none}
+.account-body label{display:block;margin:12px 0 6px}
+.account-body input{width:100%}
+.acc-error{margin-top:10px;font-size:12px;color:#DC2626}
+.acc-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.acc-row span{display:flex;justify-content:space-between;gap:10px;width:100%}
+.acc-row small{color:var(--muted)}
+#accountList{max-height:220px;overflow-y:auto;margin-top:12px}
+.pl-account:empty{display:none}
+.pl-account{padding:16px 22px 20px;border-top:1px solid var(--line)}
+.pl-account form{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.pl-account input,.pl-account select{flex:1 1 130px;min-width:0}
+.pl-account .acc-state{font-size:13px;margin-top:6px}
+.acc-msg{font-size:12px;margin-top:8px;color:var(--num)}
+.pl-account input{height:46px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft-2);color:var(--ink);font:inherit}

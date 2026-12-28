@@ -83,11 +83,11 @@ window.Players = (() => {
     }
 
     // Sort options (the pills above the cards). 'rank' = official order.
-    const SORTS = [['rank', 'Rank'], ['winPct', 'Win %'], ['titles', 'Titles'], ['diff', 'Diff'],
-                   ['played', 'Played'], ['avg', 'Avg pts']];
-    // Official order, 1st to last: best win %, then most titles, then best points difference.
+    const SORTS = [['rank', 'Rank'], ['avg', 'Avg pts'], ['winPct', 'Win %'], ['titles', 'Titles'],
+                   ['diff', 'Diff'], ['played', 'Played']];
+    // Official order, 1st to last: best average points, then win %, then titles, then points difference.
     function officialOrder(a, b) {
-        return (b.winPct - a.winPct) ||
+        return (b.avg - a.avg) || (b.winPct - a.winPct) ||
                (b.titles - a.titles) ||
                (b.diff - a.diff) ||
                a.name.localeCompare(b.name);
@@ -205,6 +205,7 @@ window.Players = (() => {
                 <div><b>${cell(r.points)}</b><small>Actual pts</small></div>
                 <div><b>${signed(r.diff)}</b><small>Diff</small></div>
             </div>
+            <div class="pl-account" data-account-slot="${esc(r.name)}" data-kind="${esc(r.kind)}"></div>
             ${ui.editing === r.key + ':nickname' ? `
             <form class="pl-details-form" data-details-form="nickname">
                 <label>Nickname<input type="text" name="nickname" maxlength="40" value="${esc(prof ? prof.nickname : '')}" placeholder="e.g. The Wall"></label>
@@ -248,12 +249,12 @@ window.Players = (() => {
         $('pl-title').textContent = ui.group === 'main' ? 'Leaderboard' : 'All players';
         const master = window.CloudSync && CloudSync.isMaster();
         $('pl-merge').disabled = !master;
-        $('pl-merge').title = master ? 'Merge two names that are the same person' : 'Needs the master key';
+        $('pl-merge').title = master ? 'Merge two names that are the same person' : 'Needs master access';
         $('pl-count').textContent = `${rows.length} ${unit}${rows.length === 1 ? '' : 's'}`;
         $('pl-help').textContent = (ui.group === 'main'
             ? `${unit === 'team' ? 'Teams' : 'Players'} with ${min}+ matches`
             : `Everyone, whatever their number of matches`)
-            + ', ranked by win %, then titles, then points difference. Points here are actual match points (no rest points or multipliers); each tournament\u2019s own table still uses its total points. Titles count completed tournaments only. Tap a card for details.'
+            + ', ranked by average points per match, then win %, then titles. Points here are actual match points (no rest points or multipliers); each tournament\u2019s own table still uses its total points. Titles count completed tournaments only. Tap a card for details.'
             + (ui.from || ui.to ? ` Showing tournaments played ${periodText()}.` : '');
 
         $('pl-sorts').innerHTML = SORTS.map(([k, label]) =>

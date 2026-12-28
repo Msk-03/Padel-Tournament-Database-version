@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.14.0 – 2026-12-28
+
+- Accounts: an account button beside the cloud. The master creates logins (organiser, or the one master) from a player's card under Player stats; the first password is the phone number and must be changed at first login. Five wrong tries lock the account for 15 minutes.
+- Once any account exists, the shared organiser key no longer works (when `MASTER_KEY` is set). The master key still does.
+- Order everywhere: average points per match, then win %, then titles. In a tournament, "titles" are those won before it started.
+- Live stream settings are shown to everyone, disabled without organiser access, with a gap below the database button.
+- The four summary cards are removed from New tournament (they stay on Archive).
+
 ## 1.13.0 – 2026-12-28
 
 - Americano and Team Americano are always played round by round. Court by court and "Equal games" are removed; the highest average wins.

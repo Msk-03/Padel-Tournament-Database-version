@@ -46,6 +46,17 @@
         return out;
     }
 
+    // Tournaments won by each name, for the tie-break. Team titles belong to the team.
+    function titles(tournaments, isTeam, before = '9999') {
+        const out = new Map();
+        for (const t of tournaments) {
+            if (!t.isFinished || TEAM_FORMATS.includes(t.format) !== isTeam || !(t.date < before)) continue;
+            const first = g.rankStandings(t.participants || [], t.format)[0];
+            if (first) out.set(key(first.name), (out.get(key(first.name)) || 0) + 1);
+        }
+        return out;
+    }
+
     // Longest run of match wins of each name in one tournament. A tie or a loss ends a run.
     function streaks(history, names, isTeam) {
         const all = [];
@@ -70,5 +81,5 @@
             + (streak >= 2 ? `<span class="streak" title="Longest win streak: ${Number(streak)} matches">🔥<b>${Number(streak)}</b></span>` : '');
     }
 
-    g.Rating = { compute, streaks, badges, isTeamFormat: f => TEAM_FORMATS.includes(f), key };
+    g.Rating = { compute, titles, streaks, badges, isTeamFormat: f => TEAM_FORMATS.includes(f), key };
 })(globalThis);

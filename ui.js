@@ -101,8 +101,8 @@
   /* ----- header + nav state ----- */
   function sync() {
     const cur = current(), nav = NAV_OF[cur], live = hasLive() && !isTournamentFinished;
-    // Matches come first: the summary cards show only on the home and archive pages.
-    $('summary').hidden = cur !== 'setup-screen' && cur !== 'vault-screen';
+    // Matches come first: the summary cards show only on the archive page.
+    $('summary').hidden = cur !== 'vault-screen';
     document.querySelectorAll('.tabbar button[data-nav]').forEach(b => {
       b.classList.toggle('active', b.dataset.nav === nav);
       if (b.dataset.nav === 'live') b.disabled = !hasLive();
@@ -225,7 +225,7 @@
     if (!online || !CloudSync.canWrite()) {
       if (!rec || !rec._synced) {
         alert(online
-          ? 'This tournament is not in the online database yet. Enter the organiser key on this device (Online database) so the link can show it and update live.'
+          ? 'This tournament is not in the online database yet. Log in (account button) so the link can show it and update live.'
           : 'The standings link needs the online database, which is not reachable right now.');
         return;
       }
@@ -251,7 +251,7 @@
   function backupState() {
     const master = window.CloudSync && CloudSync.isMaster();
     $('backupBtn').disabled = !master;
-    $('backupBtn').title = master ? 'Download everything as an Excel workbook' : 'Needs the master key';
+    $('backupBtn').title = master ? 'Download everything as an Excel workbook' : 'Needs master access';
   }
 
   /* ----- archive filter ----- */
@@ -280,9 +280,11 @@
     $('syncBtn').title = $('syncBtnMobile').title = 'Online database: ' + st.label;
     $('syncDetail').textContent = st.detail;
     $('syncBtn').classList.toggle('sync-off', CloudSync.state.api === 'none');
-    $('syncForget').hidden = !CloudSync.hasKey();
-    // Stream settings are for devices that hold a key.
-    $('streamBtn').hidden = $('streamBtnMobile').hidden = !CloudSync.canWrite();
+    $('syncForget').hidden = !CloudSync.hasStoredKey();
+    // Stream settings are always shown, and usable only by organisers.
+    const organiser = CloudSync.canWrite();
+    $('streamBtn').disabled = $('streamBtnMobile').disabled = !organiser;
+    $('streamBtn').title = $('streamBtnMobile').title = organiser ? 'Live stream settings' : 'Log in as an organiser to change the stream';
   }
   const openSync = () => { setMenu(false); $('syncKey').value = ''; syncStatus(); dialog.showModal(); };
   $('syncBtn').addEventListener('click', openSync);

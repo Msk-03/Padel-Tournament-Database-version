@@ -1,6 +1,6 @@
 /* Record a past tournament: enter the details and the final table of a tournament that was
    played before the app was used (or on paper). It is saved like any other tournament, so it
-   appears in the archive, syncs to the online database (on devices with the organiser key)
+   appears in the archive, syncs to the online database (on devices where an organiser is logged in)
    and counts in Player stats. There is no match-by-match history for these. */
 window.Recorder = (() => {
     const $ = id => document.getElementById(id);
@@ -70,9 +70,10 @@ window.Recorder = (() => {
     }
 
     // Same ordering as every tournament table: average points per match, win %, difference.
-    function standings() {
+    function standings(earlier) {
+        earlier = earlier || Rating.titles(getSavedTournaments(), isTeam(), $('rec-date').value || undefined);
         return rows
-            .map(r => ({ name: titleCaseName(r.name), points: num(r.won), pointsLost: num(r.lost), wins: whole(r.w), ties: whole(r.t), losses: whole(r.l), roundsPlayed: whole(r.w) + whole(r.t) + whole(r.l) }))
+            .map(r => ({ titles: earlier.get(Rating.key(r.name)) || 0, name: titleCaseName(r.name), points: num(r.won), pointsLost: num(r.lost), wins: whole(r.w), ties: whole(r.t), losses: whole(r.l), roundsPlayed: whole(r.w) + whole(r.t) + whole(r.l) }))
             .filter(r => r.name)
             .sort(standingsComparator('recorded'));
     }
@@ -123,11 +124,12 @@ window.Recorder = (() => {
         if (rows.some(r => r.won === '' || r.lost === '')) problems.push('Enter wins/ties/losses and points won for everyone (0 is fine), so points lost can be worked out.');
         if (problems.length) { $('rec-preview').innerHTML = problemList(problems); $('rec-preview').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
 
-        const list = standings();
+        const earlier = Rating.titles(getSavedTournaments(), isTeam(), date);
+        const list = standings(earlier);
         const participants = rows.map((r, i) => {
             const w = whole(r.w), t = whole(r.t), l = whole(r.l);
             return {
-                id: i, name: r.name,
+                id: i, name: r.name, titles: earlier.get(Rating.key(r.name)) || 0,
                 points: num(r.won), pointsLost: num(r.lost),
                 // No match history for recorded tournaments: the entered points are treated as 1.0x.
                 rawPoints: num(r.won), rawPointsLost: num(r.lost),
@@ -156,7 +158,7 @@ window.Recorder = (() => {
         saveTournamentsToStorage(saved);
         if (window.CloudSync) CloudSync.queueSave();
 
-        const where = window.CloudSync && CloudSync.canWrite() ? 'It is being saved to the online database.' : 'It is saved on this device (enter the organiser key to save it to the online database).';
+        const where = window.CloudSync && CloudSync.canWrite() ? 'It is being saved to the online database.' : 'It is saved on this device (log in to save it to the online database).';
         alert(`"${name}" was added to the archive and Player stats. ${where}`);
         reset();
         const vaultBtn = document.querySelector('.nav-item[data-nav=vault]');

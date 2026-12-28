@@ -78,7 +78,7 @@ Everything here is on free plans: Vercel Hobby for the site and API, and Neon Fr
 3. **Add the database.** In the Vercel project, open the **Storage** tab, choose **Create Database → Neon** (Serverless Postgres), select the **Free** plan and connect it to the project for all environments. Vercel adds a `DATABASE_URL` environment variable for you.
 4. **Set the organiser key.** In **Settings → Environment Variables**, add `ADMIN_KEY` with a long random value (a password manager can generate one). This key is what allows a device to save to the database.
 5. **Redeploy** (Deployments → ⋯ → Redeploy) so the new variables take effect.
-6. **Connect your device.** Open the site, click **Online database** in the sidebar (the cloud icon on phones), enter the organiser key and click **Save key**. The status turns to **Synced** and any tournaments already saved on that device are uploaded.
+6. **Create your own account.** Set `MASTER_KEY` too (step 4, a different value). Open the site, click **Database** (the cloud), enter the master key and click **Save key**. Under **Player stats**, open your own card, choose **Master**, type your phone number and click **Create account**. Then log in with the account button and choose your own password. (You need to appear in at least one saved tournament.)
 
 The tables are created automatically on the first request, so there is no SQL to run. To see them, open the Neon console from the Vercel **Storage** tab.
 
@@ -86,14 +86,14 @@ The tables are created automatically on the first request, so there is no SQL to
 
 ### Who can do what
 
-| | Without the key | With the organiser key |
-|---|---|---|
-| See the archive, standings, match logs, player stats | ✅ | ✅ |
-| Run a tournament on their own device | ✅ (kept on that device) | ✅ (saved to the database) |
-| Add or update tournaments in the database | ❌ | ✅ |
-| Delete tournaments, remove players, change photos | ❌ | only with the master key, if one is set |
+| | Not logged in | Organiser | Master (one person) |
+|---|---|---|---|
+| See the archive, standings, player stats | ✅ | ✅ | ✅ |
+| Run a tournament on their own device | ✅ (kept on that device) | ✅ (saved to the database) | ✅ |
+| Create and record tournaments, stream settings | ❌ | ✅ | ✅ |
+| Delete tournaments, remove players, change photos, backup, accounts | ❌ | ❌ | ✅ |
 
-Give the key only to people who run tournaments. Anyone else who opens the link sees a read-only view of the shared records. Deleting a tournament on a device without the key only hides it on that device.
+The master creates, resets and removes accounts from each player's card under Player stats. Passwords are stored only as salted hashes, and logins last 90 days.
 
 ### Running it locally
 
@@ -108,8 +108,8 @@ npx vercel dev        # serves the site and /api on http://localhost:3000
 
 | Variable | Needed | What it does |
 |---|---|---|
-| `ADMIN_KEY` | yes | **Organiser key.** Create tournaments, play and save rounds, record past tournaments, add a photo for a player who has none. Give it to anyone who runs tournaments. |
-| `MASTER_KEY` | recommended | **Master key.** Everything above, plus deleting tournaments or matches, removing or renaming players in a saved tournament, and changing or removing photos. Keep it to yourself. Without it, the organiser key can do everything. |
+| `ADMIN_KEY` | yes | **Organiser key.** Only for before the first account exists. After that it is ignored (as long as `MASTER_KEY` is set). |
+| `MASTER_KEY` | recommended | **Master key.** Full access, for creating the first account and for recovery. Keep it to yourself. Without it, `ADMIN_KEY` acts as the master key and keeps working. |
 | `PURGE_AT_MB` | optional (300) | Database size in MB at which old match history starts being removed. |
 | `HISTORY_DAYS` | optional (60) | How old (days since it was played) a finished tournament must be before its match history can be removed. |
 | `CRON_SECRET` | optional | Protects `/api/maintenance` so only Vercel's daily job (or the master key) can run it. |
@@ -126,7 +126,7 @@ Tick anyone arriving late on the setup screen, or tap their name under the court
 
 ### Sharing standings
 
-"Share standings" on a live tournament (or "Share" on a saved one) gives a link to `view.html?t=<id>`: a read-only page with the standings, the courts in play and the match history, filtered by player if wanted. Add `&tv=1` for a large screen. It reads the online database and refreshes every 20 seconds, so the device running the tournament needs the organiser key.
+"Share standings" on a live tournament (or "Share" on a saved one) gives a link to `view.html?t=<id>`: a read-only page with the standings, the courts in play and the match history, filtered by player if wanted. Add `&tv=1` for a large screen. It reads the online database and refreshes every 20 seconds, so whoever runs the tournament needs to be logged in.
 
 ## Deploy to GitHub Pages (no database)
 

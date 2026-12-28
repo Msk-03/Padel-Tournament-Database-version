@@ -19,7 +19,8 @@ const STORAGE_KEY = "padel_saved_tournaments_v5";
    Every tournament table (live, archive, champion, titles, backup, shared page) is ordered by:
    1. average actual points per match (match points at 1.0x – no rest points, no multipliers),
    2. win % (wins ÷ matches played),
-   3. actual points difference (actual points won − actual points lost).
+   3. titles won before this tournament (fixed when it starts),
+   4. actual points difference (actual points won − actual points lost).
    Beat the Box keeps its box order first. */
 function actualPts(p) { return typeof p.rawPoints === 'number' ? p.rawPoints : (p.points || 0); }
 function actualLost(p) { return typeof p.rawPointsLost === 'number' ? p.rawPointsLost : (p.pointsLost || 0); }
@@ -34,6 +35,8 @@ function standingsComparator(fmt) {
         if (Math.abs(av) > 1e-9) return av;
         const wr = winRate(b) - winRate(a);
         if (Math.abs(wr) > 1e-9) return wr;
+        const ti = (b.titles || 0) - (a.titles || 0);
+        if (ti) return ti;
         const df = actualDiff(b) - actualDiff(a);
         if (Math.abs(df) > 1e-9) return df;
         return ((b.points || 0) - (a.points || 0)) || String(a.name).localeCompare(String(b.name));
@@ -80,6 +83,7 @@ function saveTournamentsToStorage(list) {
 
 window.CloudSync = (() => {
     const KEY_STORE = 'padel_organiser_key';
+    const SESSION_STORE = 'padel_session';     // { token, account: { name, role, mustChange } }
     const DELETED_STORE = 'padel_sync_deleted_v1';
     // Player photos: { "player:ali hassan": { data, updatedAt, synced } }. data null = removed.
     const PHOTO_STORE = 'padel_player_photos_v1';
@@ -107,6 +111,11 @@ window.CloudSync = (() => {
 
     /* ---------- local storage ---------- */
     const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; } };
+    const getSession = () => { try { return JSON.parse(localStorage.getItem(SESSION_STORE)) || null; } catch (e) { return null; } };
+    const setSession = s => { try { s ? localStorage.setItem(SESSION_STORE, JSON.stringify(s)) : localStorage.removeItem(SESSION_STORE); } catch (e) {} };
+    const account = () => (getSession() || {}).account || null;
+    // Holds something that may allow changes: a login, or a key.
+    const signedIn = () => !!getKey() || !!getSession();
     const getDeleted = () => { try { return JSON.parse(localStorage.getItem(DELETED_STORE)) || []; } catch (e) { return []; } };
     const setDeleted = list => { try { localStorage.setItem(DELETED_STORE, JSON.stringify(list)); } catch (e) {} };
 
@@ -119,8 +128,8 @@ window.CloudSync = (() => {
     }
     // Deleting (tournaments, matches) and changing or removing photos needs the master key once
     // something is in the online database. Things only on this device can always be deleted.
-    const isMaster = () => !!getKey() && state.role === 'master';
-    const MASTER_ONLY = 'Only the master key can delete or change things saved in the online database. Ask the person who holds it.';
+    const isMaster = () => signedIn() && state.role === 'master';
+    const MASTER_ONLY = 'Only the master can delete or change things saved in the online database. Ask the person who holds it.';
     function mayDeleteTournament(rec) { return !rec || !rec._synced || state.api === 'none' || isMaster(); }
     function mayChangePhoto(kind, name) {
         const p = readPhotos()[photoKey(kind, name)];
@@ -280,6 +289,8 @@ window.CloudSync = (() => {
         const headers = { ...(options.headers || {}) };
         const key = getKey();
         if (key) headers['x-admin-key'] = key;
+        const session = getSession();
+        if (session) headers['x-session'] = session.token;
         if (options.body) headers['content-type'] = 'application/json';
         try {
             const res = await fetch(API + path, { ...options, headers, signal: ctrl.signal, cache: 'no-store' });
@@ -307,6 +318,12 @@ window.CloudSync = (() => {
             state.masterEnabled = !!h.masterEnabled;
             state.role = h.authorized ? (h.role || 'master') : null;
             try { state.role ? localStorage.setItem('padel_key_role', state.role) : localStorage.removeItem('padel_key_role'); } catch (e) {}
+            // the account's current details, or a login that has ended (removed, reset or expired)
+            const session = getSession();
+            if (session && h.ok) {
+                if (h.account) setSession({ token: session.token, account: h.account });
+                else { setSession(null); state.notice = 'You have been logged out. Log in again.'; }
+            }
             state.error = '';
         } catch (e) {
             if (e.status === 404 || e.status === 405) state.api = 'none';           // static host, no API
@@ -519,14 +536,14 @@ window.CloudSync = (() => {
     // Called by the engine after every autosave.
     function queueSave() {
         changed();
-        if (state.api !== 'up' || !getKey()) return;
+        if (state.api !== 'up' || !signedIn()) return;
         clearTimeout(flushTimer);
         flushTimer = setTimeout(syncNow, 1200);
     }
 
     // Called by the engine after a tournament is deleted on this device.
     function queueDelete(id) {
-        if (getKey()) setDeleted([...new Set([...getDeleted(), id])]);
+        if (signedIn()) setDeleted([...new Set([...getDeleted(), id])]);
         queueSave();
     }
 
@@ -558,6 +575,28 @@ window.CloudSync = (() => {
         return state.authorized;
     }
 
+    // Logging in replaces any key on this device, so the person gets exactly their own access.
+    async function login(name, password) {
+        const data = await api('/auth', { method: 'POST', body: JSON.stringify({ action: 'login', name, password }) });
+        try { localStorage.removeItem(KEY_STORE); } catch (e) {}
+        setSession(data);
+        await syncNow();
+    }
+    async function logout() {
+        try { if (getSession()) await api('/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) }); } catch (e) {}
+        setSession(null);
+        state.authorized = false;
+        state.role = null;
+        try { localStorage.removeItem('padel_key_role'); } catch (e) {}
+        await syncNow();
+        changed();
+    }
+    async function changePassword(password) {
+        const data = await api('/auth', { method: 'POST', body: JSON.stringify({ action: 'password', password }) });
+        setSession({ token: getSession().token, account: data.account });
+        await syncNow();
+    }
+
     function status() {
         const pending = getSavedTournaments().filter(t => !t._synced).length + Object.values(readPhotos()).filter(p => !p.synced).length + Object.values(readProfiles()).filter(p => !p.synced).length;
         const s = state;
@@ -568,11 +607,12 @@ window.CloudSync = (() => {
         if (s.busy) return { tone: 'busy', label: 'Syncing…', detail: 'Exchanging tournaments with the database.' };
         if (!s.authorized) {
             return s.writeEnabled
-                ? { tone: 'idle', label: 'View only', detail: 'You can see every tournament in the database. Enter the organiser key to save new tournaments to it.' }
+                ? { tone: 'idle', label: 'View only', detail: (s.notice ? s.notice + ' ' : '') + 'You can see every tournament in the database. Log in (account button) to save to it.' }
                 : { tone: 'idle', label: 'View only', detail: 'Saving to the database is switched off (no ADMIN_KEY is set on the server).' };
         }
-        const keyName = s.role === 'master' ? (s.masterEnabled ? 'Master key' : 'Organiser key (full access)') : 'Organiser key';
-        const rights = s.role === 'master' ? 'You can create, change and delete everything.' : 'You can create tournaments and add photos; deleting needs the master key.';
+        const who = account();
+        const keyName = who ? `Logged in as ${who.name}` : s.role === 'master' ? (s.masterEnabled ? 'Master key' : 'Organiser key (full access)') : 'Organiser key';
+        const rights = s.role === 'master' ? 'You can create, change and delete everything.' : 'You can create tournaments and record past ones; deleting needs the master.';
         const note = s.notice ? ' ' + s.notice : '';
         if (pending) return { tone: 'warn', label: `${pending} to upload`, detail: `${keyName}. Some changes have not reached the database yet.${note}` };
         return { tone: 'good', label: s.role === 'master' && s.masterEnabled ? 'Synced · master' : 'Synced', detail: `${keyName}: ${rights} All tournaments on this device are saved in the database.${note}` };
@@ -587,5 +627,5 @@ window.CloudSync = (() => {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => syncNow());
     else syncNow();
 
-    return { getProfile, setProfile, mayChangeProfile, MASTER_ONLY, mayDeleteTournament, mayChangePhoto, isMaster, getPhoto, setPhoto, writeLocal, queueSave, queueDelete, loadFull, fetchOne, syncNow, setKey, status, hasKey: () => !!getKey(), canWrite, state };
+    return { getProfile, setProfile, mayChangeProfile, MASTER_ONLY, mayDeleteTournament, mayChangePhoto, isMaster, getPhoto, setPhoto, writeLocal, queueSave, queueDelete, loadFull, fetchOne, syncNow, setKey, status, hasKey: signedIn, hasStoredKey: () => !!getKey(), canWrite, state, account, login, logout, changePassword, request: api };
 })();

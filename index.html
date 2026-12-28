@@ -46,7 +46,8 @@
     <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10.2 8.6l5 3.4-5 3.4z"/></symbol>
     <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5.5a2.8 2.8 0 002.8 3.8M16 6h2.5a2.8 2.8 0 01-2.8 3.8M12 13v3.5M9 20h6M10 16.5h4V20h-4z"/></symbol>
     <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.3"/><path d="M5.5 9v8.5a2 2 0 002 2h9a2 2 0 002-2V9M10 13h4"/></symbol>
-    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="16.8" cy="9.3" r="2.4"/><path d="M15.6 14.3c2.3-.3 4.3 1.3 4.9 4.4"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="16.8" cy="9.3" r="2.4"/><path d="M15.6 14.3c2.3-.3 4.3 1.3 4.9 4.4"/></symbol>
     <symbol id="i-record" viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2.5"/><path d="M8 8.5h8M8 12.5h8M8 16.5h4.5"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M4 10h16M8.5 14h2M13.5 14h2"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 01-.6-8.96A6 6 0 0118 9.5a4 4 0 01-.5 8.5z"/></symbol>
@@ -83,14 +84,17 @@
     <p class="brand-cap">TOURNAMENT MANAGER</p>
 
     <!-- Online database status (the design's "club switcher" card) -->
+    <div class="db-row">
     <button class="club-card" id="syncBtn" title="Online database">
       <svg class="club-icon"><use href="#i-cloud"/></svg>
-      <span class="club-text"><strong>Online database</strong><small id="syncLabel">Connecting…</small></span>
+      <span class="club-text"><strong>Database</strong><small id="syncLabel">Connecting…</small></span>
       <i class="sync-dot" id="syncDot" data-tone="idle"></i>
       <svg class="club-chev"><use href="#i-chevron"/></svg>
     </button>
+      <button class="account-btn" id="accountBtn" title="Log in" aria-label="Log in"><svg><use href="#i-user"/></svg></button>
+    </div>
 
-    <button class="club-card" id="streamBtn" title="Live stream settings" hidden>
+    <button class="club-card" id="streamBtn" title="Live stream settings" disabled>
       <svg class="club-icon"><use href="#i-sliders"/></svg>
       <span class="club-text"><strong>Live stream</strong><small>Settings</small></span>
       <svg class="club-chev"><use href="#i-chevron"/></svg>
@@ -128,8 +132,9 @@
         <div class="brand brand-sm"><svg class="brand-icon"><use href="#i-court"/></svg><span class="brand-name">Padel<b>Center</b></span></div>
         <div class="mobile-actions">
           <button class="icon-btn" id="themeBtnMobile" aria-label="Switch light / dark theme"><svg class="only-light"><use href="#i-moon"/></svg><svg class="only-dark"><use href="#i-sun"/></svg></button>
-          <button class="icon-btn" id="streamBtnMobile" aria-label="Live stream settings" hidden><svg><use href="#i-sliders"/></svg></button>
+          <button class="icon-btn" id="streamBtnMobile" aria-label="Live stream settings" disabled><svg><use href="#i-sliders"/></svg></button>
           <button class="icon-btn" id="syncBtnMobile" aria-label="Online database"><svg><use href="#i-cloud"/></svg><i class="sync-dot" id="syncDotMobile" data-tone="idle"></i></button>
+          <button class="icon-btn" id="accountBtnMobile" aria-label="Log in"><svg><use href="#i-user"/></svg></button>
         </div>
       </div>
       <div class="head-row">
@@ -468,9 +473,9 @@
     <p class="eyebrow">SYNC</p>
     <h2 id="syncTitle">Online database</h2>
     <p class="sync-status"><i class="sync-dot" id="syncDialogDot" data-tone="idle"></i><span id="syncDetail"></span></p>
-    <label for="syncKey">Organiser or master key</label>
-    <input type="password" id="syncKey" autocomplete="current-password" placeholder="Organiser or master key" />
-    <p class="helper-text" id="syncKeyHelp">Everyone can view the archive and player stats. The <b>organiser key</b> lets a device create and save tournaments and add photos. Only the <b>master key</b> can delete tournaments or matches and change or remove photos.</p>
+    <label for="syncKey">Master key (or organiser key before accounts exist)</label>
+    <input type="password" id="syncKey" autocomplete="current-password" placeholder="Key" />
+    <p class="helper-text" id="syncKeyHelp">Everyone can view. To make changes, <b>log in</b> with the account button. The <b>master key</b> is for setting up the first account and for recovery. Once accounts exist, the shared organiser key no longer works.</p>
     <div class="sync-actions">
       <button type="button" class="btn btn-ghost" id="syncForget">Remove key</button>
       <button type="button" class="btn btn-ghost" id="syncNowBtn">Sync now</button>
@@ -478,6 +483,35 @@
     </div>
     <button type="button" class="sync-close" id="syncClose" aria-label="Close"><svg><use href="#i-close"/></svg></button>
   </form>
+</dialog>
+<dialog class="sync-dialog" id="accountDialog" aria-labelledby="accountTitle">
+  <div class="account-body">
+    <p class="eyebrow">ACCOUNT</p>
+    <h2 id="accountTitle">Log in</h2>
+    <form id="accountLogin">
+      <label for="accountName">Your name</label>
+      <input type="text" id="accountName" autocomplete="username" autocapitalize="words" maxlength="120">
+      <label for="accountPass">Password</label>
+      <input type="password" id="accountPass" autocomplete="current-password" maxlength="200">
+      <p class="helper-text">The first time, your password is your phone number. Accounts are created by the master.</p>
+      <div class="sync-actions"><button type="submit" class="btn btn-primary" id="accountSubmit">Log in</button></div>
+    </form>
+    <form id="accountPassword" hidden>
+      <p class="helper-text" id="accountPasswordWhy"></p>
+      <label for="accountNew">New password (6 characters or more)</label>
+      <input type="password" id="accountNew" autocomplete="new-password" maxlength="200">
+      <label for="accountRepeat">Repeat it</label>
+      <input type="password" id="accountRepeat" autocomplete="new-password" maxlength="200">
+      <div class="sync-actions"><button type="button" class="btn btn-ghost" id="accountPasswordBack">Back</button><button type="submit" class="btn btn-primary" id="accountPasswordSave">Save password</button></div>
+    </form>
+    <div id="accountIn" hidden>
+      <p class="sync-status" id="accountRole"></p>
+      <div id="accountList" hidden></div>
+      <div class="sync-actions"><button type="button" class="btn btn-ghost" id="accountLogout">Log out</button><button type="button" class="btn btn-primary" id="accountChange">Change password</button></div>
+    </div>
+    <p class="acc-error" id="accountError" role="alert"></p>
+    <button type="button" class="sync-close" id="accountClose" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+  </div>
 </dialog>
 <script src="safe.js"></script>
 <script src="cloud.js"></script>
@@ -491,5 +525,6 @@
 <script src="backup.js"></script>
 <script src="watch.js"></script>
 <script src="ui.js"></script>
+<script src="account.js"></script>
 </body>
 </html>

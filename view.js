@@ -35,6 +35,7 @@
             if (t.format === 'beat-the-box' && a.currentBox && b.currentBox && a.currentBox !== b.currentBox) return a.currentBox - b.currentBox;
             const av = avg(b) - avg(a); if (Math.abs(av) > 1e-9) return av;
             const wr = win(b) - win(a); if (Math.abs(wr) > 1e-9) return wr;
+            if ((b.titles || 0) !== (a.titles || 0)) return (b.titles || 0) - (a.titles || 0);
             const df = (act(b) - lost(b)) - (act(a) - lost(a)); if (Math.abs(df) > 1e-9) return df;
             return (b.points || 0) - (a.points || 0);
         });

@@ -984,6 +984,10 @@
             currentBox: 0
         }));
         
+        // Titles won so far settle ties on average and win %; fixed for the whole tournament.
+        const won = Rating.titles(getSavedTournaments(), isTeam);
+        participants.forEach(p => { const n = won.get(Rating.key(p.name)); if (n) p.titles = n; });
+
         // Skill ratings are fixed for the whole tournament (individual formats).
         if (!isTeam) {
             const ratings = Rating.compute(getSavedTournaments());

@@ -128,6 +128,26 @@ export const SCHEMA = [
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
 
+  // Logins for organising. Created only by the master; at most one account has master access.
+  `CREATE TABLE IF NOT EXISTS accounts (
+    id           SERIAL PRIMARY KEY,
+    name_key     TEXT        NOT NULL UNIQUE,
+    name         TEXT        NOT NULL,
+    role         TEXT        NOT NULL CHECK (role IN ('organiser', 'master')),
+    pass_hash    TEXT        NOT NULL,
+    must_change  BOOLEAN     NOT NULL DEFAULT true,
+    failed       INT         NOT NULL DEFAULT 0,
+    locked_until TIMESTAMPTZ,
+    last_login   TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS accounts_one_master ON accounts (role) WHERE role = 'master'`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_id INT         NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+  )`,
+
   // Career totals per player, ready to query from the Neon SQL editor.
   `CREATE OR REPLACE VIEW player_career_stats AS
     SELECT p.id,

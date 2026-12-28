@@ -4,7 +4,8 @@
     const $ = id => document.getElementById(id);
     const NAMES = { court: 'Court view', player: 'Player view' };
     const key = () => { try { return localStorage.getItem('padel_organiser_key') || ''; } catch (e) { return ''; } };
-    const headers = () => (key() ? { 'x-admin-key': key() } : {});
+    const session = () => { try { return JSON.parse(localStorage.getItem('padel_session')).token; } catch (e) { return ''; } };
+    const headers = () => ({ ...(key() ? { 'x-admin-key': key() } : {}), ...(session() ? { 'x-session': session() } : {}) });
 
     let settings = null;
     let selected = new URLSearchParams(location.search).get('v') === 'player' ? 'player' : 'court';

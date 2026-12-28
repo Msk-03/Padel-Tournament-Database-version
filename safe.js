@@ -5,7 +5,7 @@
     const NUMERIC = new Set(['round', 'court', 'courtNum', 'playedOn', 'pinCourt', 'slot', 'no', 'seq', 'team1Id', 'team2Id', 'score1', 'score2',
         'wScore1', 'wScore2', 'mUsed', 'pts', 'base', 'mult', 'points', 'pointsLost', 'rawPoints', 'rawPointsLost', 'roundsPlayed', 'wins',
         'ties', 'losses', 'byeCount', 'lastByeRound', 'currentBox', 'boxNum', 'maxPoints', 'totalCourts', 'currentRound',
-        'totalRoundsPlayed', 'totalRounds', 'editLockRound', 'flowSeq', 'rating']);
+        'totalRoundsPlayed', 'totalRounds', 'editLockRound', 'flowSeq', 'rating', 'titles', 'g']);
     const cleanText = s => String(s).replace(/[<>]/g, '').replace(/"/g, '\u201D');
     function walk(v, key, depth) {
         if (typeof v === 'string') {

@@ -18,7 +18,7 @@ window.Backup = (() => {
         const rows = Players.careerRows(kind);
         return {
             name: title, title: `${title} – all time`,
-            subtitle: 'Completed tournaments. Ranked by win %, then titles, then points difference. Points are actual match points (no rest points or multipliers).',
+            subtitle: 'Completed tournaments. Ranked by average points per match, then win %, then titles. Points are actual match points (no rest points or multipliers).',
             columns: [
                 { header: 'Rank', width: 7, type: 'int' }, { header: kind === 'team' ? 'Team' : 'Player', width: 26 },
                 ...(kind === 'team' ? [] : [{ header: 'Nickname', width: 16 }, { header: 'Side', width: 8 }]),
@@ -66,7 +66,7 @@ window.Backup = (() => {
             matchesPlayed(p), p.wins || 0, p.ties || 0, p.losses || 0, p.byeCount || 0
         ])));
         const standings = {
-            name: 'Final standings', title: 'Final standings', subtitle: 'Every tournament’s table, ordered by average actual points per match, then win %, then actual difference.',
+            name: 'Final standings', title: 'Final standings', subtitle: 'Every tournament’s table, ordered by average actual points per match, then win %, then titles won before it.',
             columns: [
                 { header: 'Date', width: 13, type: 'date' }, { header: 'Tournament', width: 30 }, { header: 'Format', width: 16 },
                 { header: 'Rank', width: 7, type: 'int' }, { header: 'Player / team', width: 26 }, { header: 'Avg pts / match', width: 11, type: 'num1' },
@@ -107,7 +107,7 @@ window.Backup = (() => {
                 ['Players', playerSheet ? playerSheet.rows.length : 0], ['Teams', teamSheet ? teamSheet.rows.length : 0],
                 ['Matches in this file', matchRows.length],
                 ['First tournament', dates[0] || '–'], ['Latest tournament', dates[dates.length - 1] || '–'],
-                ['Top player (win %)', leader ? `${leader[1]} – ${Math.round(leader[9] * 100)}%` : '–'],
+                ['Top ranked player', leader ? String(leader[1]) : '–'],
                 ['Most titles', (() => { if (!playerSheet || !playerSheet.rows.length) return '–'; const t = playerSheet.rows.slice().sort((a, b) => b[10] - a[10])[0]; return t[10] ? `${t[1]} – ${t[10]}` : '–'; })()]
             ]
         };

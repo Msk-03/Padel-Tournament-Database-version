@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { SCHEMA } from './schema.js';
 import '../../safe.js'; // sets globalThis.cleanRecord
+import { tokenHash } from './auth.js';
 
 /* ---------- connection ---------- */
 
@@ -42,6 +43,7 @@ export function json(data, status = 200) {
 export function route(handler) {
   return async request => {
     try {
+      await identify(request);
       return await handler(request);
     } catch (err) {
       if (err instanceof HttpError) return json({ error: err.message }, err.status);
@@ -65,12 +67,42 @@ const same = (expected, given) => Boolean(expected && given) && timingSafeEqual(
 export function writeEnabled() { return Boolean(process.env.ADMIN_KEY || process.env.MASTER_KEY); }
 export function masterEnabled() { return Boolean(process.env.MASTER_KEY); }
 
-// 'master' | 'organiser' | null for the key sent in the x-admin-key header.
+// What the database says about this request: the logged-in account, and whether accounts exist.
+const who = new WeakMap();
+async function identify(request) {
+  const token = request.headers.get('x-session');
+  if (!token && !request.headers.get('x-admin-key')) return;
+  const info = { account: null, accounts: false };
+  try {
+    const sql = await getSql();
+    if (token) {
+      const [a] = await sql`SELECT a.id, a.name, a.role, a.must_change FROM sessions s JOIN accounts a ON a.id = s.account_id
+                             WHERE s.token_hash = ${tokenHash(token)} AND s.expires_at > now()`;
+      info.account = a || null;
+    }
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM accounts`;
+    info.accounts = n > 0;
+  } catch (err) {
+    console.error(err);   // database unreachable: health still answers; nothing can be saved anyway
+    info.accounts = true;
+  }
+  who.set(request, info);
+}
+export const accountOf = request => (who.get(request) || {}).account || null;
+
+// 'master' | 'organiser' | null. A login counts once its first password has been replaced.
+// The master key always works. The shared organiser key stops working once accounts exist
+// (when there is no MASTER_KEY it is the master key, and keeps working).
 export function roleOf(request) {
+  const account = accountOf(request);
+  if (account && !account.must_change) return account.role;
   const given = request.headers.get('x-admin-key');
   if (!given) return null;
   if (same(process.env.MASTER_KEY, given)) return 'master';
-  if (same(process.env.ADMIN_KEY, given)) return process.env.MASTER_KEY ? 'organiser' : 'master';
+  if (same(process.env.ADMIN_KEY, given)) {
+    if (!process.env.MASTER_KEY) return 'master';
+    return (who.get(request) || {}).accounts ? null : 'organiser';
+  }
   return null;
 }
 
@@ -80,7 +112,7 @@ export function isAuthorized(request) { return roleOf(request) !== null; }
 export function requireAuth(request) {
   if (!writeEnabled()) throw new HttpError(503, 'Saving is turned off: set ADMIN_KEY in your Vercel project.');
   const role = roleOf(request);
-  if (!role) throw new HttpError(401, 'Wrong or missing organiser key.');
+  if (!role) throw new HttpError(401, 'Log in to make changes.');
   return role;
 }
 
@@ -105,7 +137,7 @@ const pts = v => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10000) / 1
 const text = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 
 // Same ordering as the app (cloud.js standingsComparator): average actual points per match,
-// then win %, then actual difference. Beat the Box keeps its box order first.
+// then win %, then titles won before this tournament, then actual difference. Beat the Box keeps its box order first.
 export function rankParticipants(participants, format) {
   const won = p => Number(typeof p.rawPoints === 'number' ? p.rawPoints : p.points) || 0;
   const lost = p => Number(typeof p.rawPointsLost === 'number' ? p.rawPointsLost : p.pointsLost) || 0;
@@ -116,6 +148,7 @@ export function rankParticipants(participants, format) {
     if (format === 'beat-the-box' && a.currentBox && b.currentBox && a.currentBox !== b.currentBox) return a.currentBox - b.currentBox;
     if (Math.abs(avg(b) - avg(a)) > 1e-9) return avg(b) - avg(a);
     if (Math.abs(rate(b) - rate(a)) > 1e-9) return rate(b) - rate(a);
+    if ((b.titles || 0) !== (a.titles || 0)) return (b.titles || 0) - (a.titles || 0);
     const diff = (won(b) - lost(b)) - (won(a) - lost(a));
     if (Math.abs(diff) > 1e-4) return diff;
     return ((b.points || 0) - (a.points || 0)) || String(a.name).localeCompare(String(b.name));
