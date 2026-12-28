@@ -76,10 +76,13 @@
     }
 
     // Shown after a name: the rating, and 🔥 with the longest win streak (from 2 wins).
+    const chip = rating => typeof rating === 'number' ? `<span class="rating-chip" title="Skill rating out of 10">${rating.toFixed(1)}</span>` : '';
+    const fire = streak => streak >= 2 ? `<span class="streak" title="Longest win streak: ${Number(streak)} matches"><i>🔥</i><b>${Number(streak)}</b></span>` : '';
+    // Together after a name in a table, so they never split over two lines.
     function badges(rating, streak) {
-        return (typeof rating === 'number' ? `<span class="rating-chip" title="Skill rating out of 10">${rating.toFixed(1)}</span>` : '')
-            + (streak >= 2 ? `<span class="streak" title="Longest win streak: ${Number(streak)} matches">🔥<b>${Number(streak)}</b></span>` : '');
+        const both = chip(rating) + fire(streak);
+        return both ? `<span class="badges">${both}</span>` : '';
     }
 
-    g.Rating = { compute, titles, streaks, badges, isTeamFormat: f => TEAM_FORMATS.includes(f), key };
+    g.Rating = { compute, titles, streaks, badges, chip, fire, isTeamFormat: f => TEAM_FORMATS.includes(f), key };
 })(globalThis);

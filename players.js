@@ -139,9 +139,10 @@ window.Players = (() => {
         const [first, last] = nameLines(r.name);
         const crown = r.rank === 1 ? '<span class="pl-crown" title="Leader">👑</span>' : '';
         return `<article class="pl-row pl-card ${selected ? 'open' : ''} ${photoOf(r) ? 'with-photo' : ''}" data-key="${esc(r.key)}" tabindex="0" role="button" aria-expanded="${selected}">
+            ${Rating.fire(r.streak)}
             ${avatar(r)}
             <div class="pl-card-body">
-                <h3 class="pl-name">${crown}<span class="pl-first">${esc(first)}</span> <strong>${esc(last)}</strong>${Rating.badges(r.rating, r.streak)}${prof && prof.side ? `<span class="pl-side" title="${SIDE_LABEL[prof.side]}">${SIDE_SHORT[prof.side]}</span>` : ''}</h3>
+                <h3 class="pl-name">${crown}${first ? `<span class="pl-first">${esc(first)}</span> ` : ''}<strong>${esc(last)}</strong>${Rating.chip(r.rating)}${prof && prof.side ? `<span class="pl-side" title="${SIDE_LABEL[prof.side]}">${SIDE_SHORT[prof.side]}</span>` : ''}</h3>
                 ${prof && prof.nickname ? `<p class="pl-nick">“${esc(prof.nickname)}”</p>` : ''}
                 <dl class="pl-mini">
                     <div><dt>Win %</dt><dd class="pl-win">${r.winPct.toFixed(0)}%</dd></div>
@@ -180,7 +181,7 @@ window.Players = (() => {
                 <div class="pl-hero-text">
                     <p class="pl-eyebrow">${r.rank === 1 ? '👑 ' : ''}#${r.rank} · ${group}</p>
                     <h3 class="pl-hero-name">${esc(first)}<strong>${esc(last)}</strong></h3>
-                    ${Rating.badges(r.rating, r.streak) ? `<div>${Rating.badges(r.rating, r.streak)}</div>` : ''}
+                    ${Rating.badges(r.rating, r.streak) ? `<div class="pl-hero-badges">${Rating.badges(r.rating, r.streak)}</div>` : ''}
                     ${prof && (prof.nickname || prof.side) ? `<p class="pl-hero-nick">${prof.nickname ? `“${esc(prof.nickname)}”` : ''}${prof.nickname && prof.side ? ' · ' : ''}${prof.side ? SIDE_LABEL[prof.side] : ''}</p>` : ''}
                     <dl class="pl-hero-stats">
                         <div><dt>Events</dt><dd>${r.tournaments}</dd></div>

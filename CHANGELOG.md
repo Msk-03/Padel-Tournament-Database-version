@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.1 – 2026-12-28
+
+- Player cards: the win streak sits on the left edge of the card, larger, instead of beside the name.
+- Fixed: streak number floating above the flame, rating and streak splitting over lines on phones, crowding in the player detail panel, and single-word names sitting slightly indented.
+
 ## 1.14.0 – 2026-12-28
 
 - Accounts: an account button beside the cloud. The master creates logins (organiser, or the one master) from a player's card under Player stats; the first password is the phone number and must be changed at first login. Five wrong tries lock the account for 15 minutes.

@@ -1076,8 +1076,20 @@ a.nav-item{text-decoration:none}
 
 /* Skill rating and win streak after a name (rating.js) */
 .rating-chip{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--soft-2);color:var(--ink);font-size:11px;font-weight:600;vertical-align:middle;white-space:nowrap}
-.streak{display:inline-block;margin-left:5px;transform:rotate(-12deg);font-size:13px;white-space:nowrap;vertical-align:middle}
-.streak b{font-size:11px;margin-left:1px}
+.badges{display:inline-block;white-space:nowrap}
+.streak{display:inline-flex;align-items:center;gap:2px;margin-left:6px;line-height:1;white-space:nowrap;vertical-align:middle}
+.streak i{display:inline-block;font-style:normal;font-size:14px;transform:rotate(-12deg)}
+.streak b{font-size:12px;font-weight:700}
+/* on a player card the streak sits on the left border, half outside it */
+.pl-card{overflow:visible}
+.pl-card>.streak{position:absolute;z-index:2;left:0;top:50%;transform:translate(-50%,-50%);flex-direction:column;justify-content:center;gap:3px;width:34px;min-height:48px;margin:0;padding:5px 0;border:1px solid var(--line);border-radius:17px;background:var(--surface);color:var(--ink);box-shadow:0 6px 14px -8px rgba(8,30,34,.5)}
+.pl-card>.streak i{font-size:19px}
+.pl-card>.streak b{font-size:14px}
+.pl-card.open>.streak{border-color:var(--primary)}
+.pl-card.with-photo>.pl-avatar.has-photo img{border-radius:0 0 0 19px}
+.pl-card.with-photo>.pl-avatar.is-photo img{border-radius:19px 0 0 19px}
+.pl-hero-badges{margin:6px 0 12px}
+.pl-hero-badges .badges>:first-child{margin-left:0}
 
 /* ---------- accounts ---------- */
 .db-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
@@ -1107,3 +1119,4 @@ a.nav-item{text-decoration:none}
 .pl-account .acc-state{font-size:13px;margin-top:6px}
 .acc-msg{font-size:12px;margin-top:8px;color:var(--num)}
 .pl-account input{height:46px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft-2);color:var(--ink);font:inherit}
+@media (max-width:759px){ .pl-card:not(.with-photo)>.streak{top:40px} }
