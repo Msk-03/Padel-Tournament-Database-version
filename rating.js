@@ -11,6 +11,9 @@
     const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
     // Map of player (name in lower case) → { rating: number | null, matches }
+    // Average points as shown: up to two decimals.
+    const average = n => String(Math.round((Number(n) || 0) * 100 + 1e-7) / 100);
+
     // The position of each entry of an already sorted table. Equal average points share a position
     // (1, 1, 3); win %, titles and difference then only decide the order they are listed in.
     // Beat the Box shares only inside one box. Someone who has not played shares with nobody.
@@ -99,5 +102,5 @@
         return both ? `<span class="badges">${both}</span>` : '';
     }
 
-    g.Rating = { places, winners, compute, titles, streaks, badges, chip, fire, isTeamFormat: f => TEAM_FORMATS.includes(f), key };
+    g.Rating = { average, places, winners, compute, titles, streaks, badges, chip, fire, isTeamFormat: f => TEAM_FORMATS.includes(f), key };
 })(globalThis);

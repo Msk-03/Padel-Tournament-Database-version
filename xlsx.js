@@ -1,6 +1,6 @@
 /* Tiny Excel (.xlsx) writer: no libraries, works offline.
    XlsxWriter.build(sheets) → Blob. Each sheet:
-     { name, title, subtitle, columns: [{ header, width, type: 'text'|'int'|'num1'|'pct'|'date' }], rows: [[...]],
+     { name, title, subtitle, columns: [{ header, width, type: 'text'|'int'|'num1'|'num2'|'pct'|'date' }], rows: [[...]],
        freezeHeader: true, autoFilter: true, totals: optional row array, zebra: true }
    The title (and subtitle) sit above the table; the header row is teal with white bold text. */
 window.XlsxWriter = (() => {
@@ -45,7 +45,7 @@ window.XlsxWriter = (() => {
                       9–13 = 4–8 on a shaded (zebra) row · 14 totals text · 15 totals int · 16 totals num1 */
     const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="2"><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="165" formatCode="d mmm yyyy"/></numFmts>
+<numFmts count="3"><numFmt numFmtId="166" formatCode="0.00"/><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="165" formatCode="d mmm yyyy"/></numFmts>
 <fonts count="5">
 <font><sz val="11"/><color rgb="FF142F32"/><name val="Calibri"/><family val="2"/></font>
 <font><b/><sz val="18"/><color rgb="FF087D80"/><name val="Calibri"/><family val="2"/></font>
@@ -65,7 +65,7 @@ window.XlsxWriter = (() => {
 <border><left/><right/><top style="thin"><color rgb="FF087D80"/></top><bottom style="thin"><color rgb="FF087D80"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="17">
+<cellXfs count="19">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
@@ -83,11 +83,13 @@ window.XlsxWriter = (() => {
 <xf numFmtId="0" fontId="4" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
 <xf numFmtId="1" fontId="4" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
 <xf numFmtId="164" fontId="4" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="166" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="166" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
-    const TYPE_STYLE = { text: 4, int: 5, num1: 6, pct: 7, date: 8 };
+    const TYPE_STYLE = { text: 4, int: 5, num1: 6, pct: 7, date: 8 };   // num2 (two decimals) is 17, shaded 18
     const colName = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
     // Excel serial date from "YYYY-MM-DD"
     const serial = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? (Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / 86400000 : null; };
@@ -110,7 +112,7 @@ window.XlsxWriter = (() => {
         rows.push(`<row r="${r}" ht="30" customHeight="1">${cols.map((c, i) => cell(colName(i) + r, c.header, 'text', 3)).join('')}</row>`); r++;
         sh.rows.forEach((row, n) => {
             const shade = sh.zebra !== false && n % 2 === 1 ? 5 : 0;
-            rows.push(`<row r="${r}">${cols.map((c, i) => cell(colName(i) + r, row[i], c.type || 'text', TYPE_STYLE[c.type || 'text'] + shade)).join('')}</row>`);
+            rows.push(`<row r="${r}">${cols.map((c, i) => cell(colName(i) + r, row[i], c.type || 'text', c.type === 'num2' ? (shade ? 18 : 17) : TYPE_STYLE[c.type || 'text'] + shade)).join('')}</row>`);
             r++;
         });
         const lastDataRow = r - 1;

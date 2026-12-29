@@ -67,7 +67,7 @@
             summary = `<div class="vh-sum">
                 ${avatar(who, team ? 'team' : 'player')}<b>${esc(title(who))}</b>
                 <span><small>Played</small>${played(p)}</span><span><small>W-T-L</small>${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</span>
-                <span><small>Total pts</small>${show(act(p))}</span><span><small>Avg</small>${show(avg(p))}</span>
+                <span><small>Total pts</small>${show(act(p))}</span><span><small>Avg</small>${Rating.average(avg(p))}</span>
                 <span><small>Diff</small>${d > 0 ? '+' : ''}${d}</span></div>`;
         }
         const rounds = log.map(r => {
@@ -137,7 +137,7 @@
             ${t.isFinished ? champions.map(c => `<div class="view-champ">${avatar(c.name, kind)}<div><small>${champions.length > 1 ? 'Shared champion' : 'Champion'}</small><b>${esc(title(c.name))}</b></div></div>`).join('') : ''}
           </div>
           ${t.isFinished && steps.length ? `<div class="view-podium">${steps.map(({ p, n }) =>
-              `<div class="pod pod-${n}"><span class="pod-name">${esc(title(p.name))}</span><span class="pod-avg">${show(avg(p))} avg</span><b>${n}</b></div>`).join('')}</div>` : ''}
+              `<div class="pod pod-${n}"><span class="pod-name">${esc(title(p.name))}</span><span class="pod-avg">${Rating.average(avg(p))} avg</span><b>${n}</b></div>`).join('')}</div>` : ''}
           <div class="match-center">
             <div class="mc-head"><h2 class="panel-title">Match center</h2>${t.isFinished ? '' : `<span class="chip chip-green">● Round ${t.currentRound || 1}</span>`}</div>
             <div class="tabs view-tabs">
@@ -151,7 +151,7 @@
                   const diff = show(act(p)) - show(lost(p));
                   return `<tr class="${at[i] === 1 ? 'view-lead' : ''}"><td><strong>${at[i] === 1 ? '👑' : at[i]}</strong></td>
                     <td><button class="view-name vh-pick" data-k="${esc(keyOf(p.name))}" title="Show their matches">${avatar(p.name, kind)}<strong>${esc(title(p.name))}</strong></button>${Rating.badges(p.rating, runs.get(p.name))}</td>
-                    <td><strong>${show(avg(p))}</strong></td><td>${show(act(p))}</td><td>${Math.round(win(p) * 100)}%</td><td style="color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'}">${diff > 0 ? '+' : ''}${diff}</td>
+                    <td><strong>${Rating.average(avg(p))}</strong></td><td>${show(act(p))}</td><td>${Math.round(win(p) * 100)}%</td><td style="color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'}">${diff > 0 ? '+' : ''}${diff}</td>
                     <td class="vt-wide">${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</td><td class="vt-wide">${p.roundsPlayed || 0}</td></tr>`;
               }).join('')}</tbody>
             </table></div>

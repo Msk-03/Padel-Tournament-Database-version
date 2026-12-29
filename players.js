@@ -149,7 +149,7 @@ window.Players = (() => {
                     <div><dt>Titles</dt><dd class="pl-titles">${r.titles}</dd></div>
                     <div><dt>Diff</dt><dd>${signed(r.diff)}</dd></div>
                     <div><dt>Played</dt><dd>${r.played}</dd></div>
-                    <div><dt>Avg pts</dt><dd class="pl-avg">${show(r.avg)}</dd></div>
+                    <div><dt>Avg pts</dt><dd class="pl-avg">${Rating.average(r.avg)}</dd></div>
                 </dl>
             </div>
             <span class="pl-num" aria-label="Position ${i + 1}">${i + 1}</span>
@@ -194,7 +194,7 @@ window.Players = (() => {
             </div>
             <div class="pl-bars">
                 ${bar('Win rate', r.winPct.toFixed(0) + '%', r.winPct, 'a', trend)}
-                ${bar('Avg points per match', show(r.avg), (100 * r.avg) / bestAvg, 'b')}
+                ${bar('Avg points per match', Rating.average(r.avg), (100 * r.avg) / bestAvg, 'b')}
                 ${bar('Points won share', pointsShare.toFixed(0) + '%', pointsShare, 'c')}
                 ${bar('Podium rate', fin ? Math.round((100 * r.podiums) / fin) + '%' : '–', fin ? (100 * r.podiums) / fin : 0, 'd')}
                 ${bar('Title rate', fin ? Math.round((100 * r.titles) / fin) + '%' : '–', fin ? (100 * r.titles) / fin : 0, 'a')}

@@ -1932,8 +1932,8 @@
             const diffSign = diff > 0 ? '+' : '';
             const shared = champions.length > 1;
             const stats = shared
-                ? `${showPts(avgActual(winner))} avg pts per match each`
-                : `${showPts(avgActual(winner))} avg pts per match &nbsp;|&nbsp; Win ${Math.round(winRate(winner) * 100)}% &nbsp;|&nbsp; Diff: ${diffSign}${diff} &nbsp;|&nbsp; ${winner.wins}W - ${winner.ties}T - ${winner.losses}L`;
+                ? `${Rating.average(avgActual(winner))} avg pts per match each`
+                : `${Rating.average(avgActual(winner))} avg pts per match &nbsp;|&nbsp; Win ${Math.round(winRate(winner) * 100)}% &nbsp;|&nbsp; Diff: ${diffSign}${diff} &nbsp;|&nbsp; ${winner.wins}W - ${winner.ties}T - ${winner.losses}L`;
             podium.innerHTML = `
                 <div class="champion-banner">
                     <h3>🏆 ${shared ? 'SHARED CHAMPIONS' : 'TOURNAMENT CHAMPION'} 🏆</h3>
@@ -1953,7 +1953,7 @@
         const at = Rating.places(ranked, format);
         const top = ranked.map((p, i) => ({ p, n: at[i] })).filter(e => e.n <= 3);
         const order = top.length === 3 ? [top[1], top[0], top[2]] : top;
-        const step = ({ p, n }) => `<div class="pod pod-${n}"><span class="pod-name">${p.name}</span><span class="pod-avg">${showPts(avgActual(p))} avg</span><b>${n}</b></div>`;
+        const step = ({ p, n }) => `<div class="pod pod-${n}"><span class="pod-name">${p.name}</span><span class="pod-avg">${Rating.average(avgActual(p))} avg</span><b>${n}</b></div>`;
         return `<div class="podium">${order.map(step).join('')}</div>`;
     }
 
@@ -2304,7 +2304,7 @@
                 <tr style="${rowStyle}">
                     <td><strong>${rankBadge}</strong></td>
                     <td><strong>${p.name}</strong>${Rating.badges(p.rating, best.get(p.name))}${boxBadge}</td>
-                    <td class="avg-col">${showPts(avgActual(p))}</td>
+                    <td class="avg-col">${Rating.average(avgActual(p))}</td>
                     <td class="tot-col">${ptsCell(actualPts(p))}</td>
                     <td>${Math.round(winRate(p) * 100)}%</td>
                     ${thirdColumnCell(p, format, matchHistoryLog, hybridState)}
@@ -2794,7 +2794,7 @@
                 <tr style="${isWinner ? 'background: var(--gold-row);' : ''}">
                     <td><strong>${isWinner ? '👑 #1' : `#${at[idx]}`}</strong></td>
                     <td><strong>${p.name}</strong>${Rating.badges(p.rating, best.get(p.name))}${boxBadge}</td>
-                    <td class="avg-col">${showPts(avgActual(p))}</td>
+                    <td class="avg-col">${Rating.average(avgActual(p))}</td>
                     <td class="tot-col">${ptsCell(actualPts(p))}</td>
                     <td>${Math.round(winRate(p) * 100)}%</td>
                     ${thirdColumnCell(p, t.format, t.matchHistory, t.hybridState)}

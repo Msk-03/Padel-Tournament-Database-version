@@ -1,5 +1,5 @@
 // Service worker: installable + works offline (network first, cached fallback)
-const CACHE = 'padel-center-v66';
+const CACHE = 'padel-center-v67';
 const ASSETS = ['./', './index.html', './style.css', './safe.js', './cloud.js', './rating.js', './app.js', './players.js', './record.js', './names.js', './xlsx.js', './bgremove.js', './backup.js', './view.html', './view.js', './ui.js', './account.js', './watch.html', './watch.js', './assets/hero.jpg', './assets/racket.jpg', './manifest.json', './padel_app_icon.png', './padel_app_icon_512.png', './padel_app_icon_maskable.png', './favicon.svg'];
 
 self.addEventListener('install', e => {

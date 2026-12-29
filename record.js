@@ -107,7 +107,7 @@ window.Recorder = (() => {
         const problems = checks();
         $('rec-preview').innerHTML = problemList(problems) + (problems.length ? '' : `
             <p class="rec-winner">🏆 Winner: <strong>${esc(list[0].name)}</strong></p>
-            <ol class="rec-standings">${list.map(p => `<li><span>${esc(p.name)}</span><span>${show(avgActual(p))} avg · ${show(p.points)} pts · ${p.wins}W ${p.ties}T ${p.losses}L</span></li>`).join('')}</ol>`);
+            <ol class="rec-standings">${list.map(p => `<li><span>${esc(p.name)}</span><span>${Rating.average(avgActual(p))} avg · ${show(p.points)} pts · ${p.wins}W ${p.ties}T ${p.losses}L</span></li>`).join('')}</ol>`);
     }
 
     function save() {

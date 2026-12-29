@@ -4,6 +4,7 @@ window.Backup = (() => {
     const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
     const fmtName = f => String(f || '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
     const r1 = n => Math.round((Number(n) || 0) * 10) / 10;
+    const r2 = n => Number(Rating.average(n));
     const whole = n => Math.round(Number(n) || 0);
     const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
     const SIDE = { left: 'Left', right: 'Right', both: 'Both' };
@@ -26,13 +27,13 @@ window.Backup = (() => {
                 { header: 'Won', width: 8, type: 'int' }, { header: 'Tied', width: 8, type: 'int' }, { header: 'Lost', width: 8, type: 'int' },
                 { header: 'Win %', width: 9, type: 'pct' }, { header: 'Titles', width: 8, type: 'int' }, { header: 'Podiums', width: 10, type: 'int' },
                 { header: 'Actual pts won', width: 12, type: 'int' }, { header: 'Actual pts lost', width: 12, type: 'int' }, { header: 'Diff', width: 9, type: 'int' },
-                { header: 'Avg pts / match', width: 14, type: 'num1' }, { header: 'Best finish', width: 11 }, { header: 'Last played', width: 13, type: 'date' }
+                { header: 'Avg pts / match', width: 14, type: 'num2' }, { header: 'Best finish', width: 11 }, { header: 'Last played', width: 13, type: 'date' }
             ],
             rows: rows.map(r => [
                 r.rank, r.name,
                 ...(kind === 'team' ? [] : [r.profile && r.profile.nickname || '', r.profile && SIDE[r.profile.side] || '']),
                 r.tournaments, r.played, r.wins, r.ties, r.losses, Math.round(r.winPct * 10) / 1000, r.titles, r.podiums,
-                whole(r.points), whole(r.lost), r.diff, r1(r.avg), r.best ? ordinal(r.best) : '', r.lastDate || ''
+                whole(r.points), whole(r.lost), r.diff, r2(r.avg), r.best ? ordinal(r.best) : '', r.lastDate || ''
             ])
         };
     }
@@ -61,7 +62,7 @@ window.Backup = (() => {
 
         const standingsRows = [];
         list.forEach(t => { const table = ranked(t), at = Rating.places(table, t.format); table.forEach((p, i) => standingsRows.push([
-            t.date || '', t.name, fmtName(t.format), at[i], p.name, r1(avgActual(p)), Math.round(winRate(p) * 1000) / 1000,
+            t.date || '', t.name, fmtName(t.format), at[i], p.name, r2(avgActual(p)), Math.round(winRate(p) * 1000) / 1000,
             whole(actualPts(p)), /americano/.test(t.format) ? '' : whole(p.points), whole(actualLost(p)), whole(actualPts(p)) - whole(actualLost(p)),
             matchesPlayed(p), p.wins || 0, p.ties || 0, p.losses || 0, p.byeCount || 0
         ])); });
@@ -69,7 +70,7 @@ window.Backup = (() => {
             name: 'Final standings', title: 'Final standings', subtitle: 'Every tournament’s table, ordered by average actual points per match, then win %, then titles won before it.',
             columns: [
                 { header: 'Date', width: 13, type: 'date' }, { header: 'Tournament', width: 30 }, { header: 'Format', width: 16 },
-                { header: 'Rank', width: 7, type: 'int' }, { header: 'Player / team', width: 26 }, { header: 'Avg pts / match', width: 11, type: 'num1' },
+                { header: 'Rank', width: 7, type: 'int' }, { header: 'Player / team', width: 26 }, { header: 'Avg pts / match', width: 11, type: 'num2' },
                 { header: 'Win %', width: 8, type: 'pct' }, { header: 'Total pts', width: 10, type: 'int' }, { header: 'Matchmaking pts', width: 12, type: 'int' },
                 { header: 'Points lost', width: 10, type: 'int' }, { header: 'Diff', width: 8, type: 'int' }, { header: 'Played', width: 8, type: 'int' },
                 { header: 'Won', width: 7, type: 'int' }, { header: 'Tied', width: 7, type: 'int' }, { header: 'Lost', width: 7, type: 'int' }, { header: 'Rests', width: 7, type: 'int' }

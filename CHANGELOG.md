@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.14.7 – 2026-12-30
+
+- Average points show up to two decimals (10, 10.5, 9.36) in every table, podium, champion banner, Player stats, the shared page and the Excel backup. Total points stay whole numbers.
+
 ## 1.14.6 – 2026-12-30
 
 - Ties: in a tournament (live or recorded), equal average points share a position, including first place and the title (1, 1, 3). Applies to each tournament’s own table, champion banner, podium, the shared page and the backup’s standings sheet, for past tournaments too. All-time player stats (titles, podiums, rating, ranking) are counted as before.

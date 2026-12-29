@@ -52,7 +52,7 @@ Rounds 1–2 are flat 1.0x. From round 3, each court's scores are multiplied by:
 
 The bottom court is always 1.0x; from 5 courts the top court is capped at 1.3x. Change the values in `SUPER_MEXICANO_COURT_MULTIPLIERS` in `app.js`.
 
-Points are kept exact (e.g. 9 × 1.225 = 11.025) in the app and the database, and every calculation and ranking uses the exact values. Screens show whole numbers rounded to the nearest (14.8 → 15, 15.3 → 15); hover over a points value to see the exact figure.
+Points are kept exact (e.g. 9 × 1.225 = 11.025) in the app and the database, and every calculation and ranking uses the exact values. Screens show point totals as whole numbers rounded to the nearest (14.8 → 15, 15.3 → 15), and average points with up to two decimals; hover over a points value to see the exact figure.
 
 ## Hybrid mode
 
