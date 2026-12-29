@@ -155,6 +155,17 @@ export function rankParticipants(participants, format) {
   });
 }
 
+// Positions in a sorted table: equal average points share one (1, 1, 3). Same rule as rating.js places().
+export function rankPlaces(sorted, format) {
+  const played = p => p.roundsPlayed || ((p.wins || 0) + (p.ties || 0) + (p.losses || 0));
+  const avg = p => Number(typeof p.rawPoints === 'number' ? p.rawPoints : p.points || 0) / played(p);
+  const tied = (a, b) => played(a) > 0 && played(b) > 0 && Math.abs(avg(a) - avg(b)) < 1e-9
+    && !(format === 'beat-the-box' && a.currentBox !== b.currentBox);
+  const out = [];
+  sorted.forEach((p, i) => out.push(i && tied(sorted[i - 1], p) ? out[i - 1] : i + 1));
+  return out;
+}
+
 // What each participant did in a list of logged rounds.
 function tally(history, names, isTeam) {
   const out = new Map(names.map(n => [nameKey(n), { roundsPlayed: 0, wins: 0, ties: 0, losses: 0, rawPoints: 0, rawPointsLost: 0 }]));
@@ -213,7 +224,11 @@ export function normalizeRecord(record) {
   // Entries: one per distinct name, ranked like the app's leaderboard.
   const seen = new Set();
   const entries = [];
-  rankParticipants(participants, record.format).forEach((p, i) => {
+  const table = rankParticipants(participants, record.format), at = rankPlaces(table, record.format);
+  // final_rank feeds the all-time figures, so it follows the listed order; the winner field
+  // belongs to the tournament and names everyone who shares first place.
+  const champions = table.filter((p, i) => at[i] === 1).map(p => text(p.name, 120));
+  table.forEach((p, i) => {
     const key = nameKey(p.name);
     if (seen.has(key)) return;
     seen.add(key);
@@ -252,7 +267,7 @@ export function normalizeRecord(record) {
       roundsPlayed: int(record.totalRoundsPlayed),
       participantCount: participants.length,
       isFinished: Boolean(record.isFinished),
-      winner: record.isFinished && entries[0] ? entries[0].name : null,
+      winner: (record.isFinished && champions.join(', ')) || null,
       updatedAt: updatedAt.toISOString()
     },
     kind: isTeam ? 'team' : 'player',

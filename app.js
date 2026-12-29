@@ -348,13 +348,13 @@
         if (badge) badge.innerText = list.length;
     }
 
-    function getWinnerObject() {
-        if (!participants || participants.length === 0) return null;
-        return rankStandings(participants, format)[0];
+    // Champions' names; more than one when first place is shared.
+    function winnerNames(list, fmt) {
+        return Rating.winners(rankStandings(list, fmt), fmt).map(p => p.name);
     }
 
     function buildRecord() {
-        const winner = getWinnerObject();
+        const champions = winnerNames(participants || [], format);
         return {
             id: tournamentId,
             name: tournamentName,
@@ -364,7 +364,7 @@
             totalCourts: totalCourts,
             currentRound: currentRound,
             totalRoundsPlayed: currentRound > 1 ? currentRound - 1 : 0,
-            winner: winner ? winner.name : "-",
+            winner: champions.join(', ') || "-",
             isFinished: isTournamentFinished,
             participants: participants,
             beatTheBoxPositions: beatTheBoxPositions,
@@ -1922,18 +1922,24 @@
         document.getElementById('tournament-completed-banner').classList.remove('hidden');
         document.getElementById('round-active-container').classList.add('hidden');
         
-        const winner = getWinnerObject();
+        const ranked = rankStandings(participants, format);
+        const champions = Rating.winners(ranked, format);
+        const winner = champions[0];
         const podium = document.getElementById('leaderboard-champion-podium');
         if (winner && podium) {
             podium.classList.remove('hidden');
             const diff = shownDiff(actualPts(winner), actualLost(winner));
             const diffSign = diff > 0 ? '+' : '';
+            const shared = champions.length > 1;
+            const stats = shared
+                ? `${showPts(avgActual(winner))} avg pts per match each`
+                : `${showPts(avgActual(winner))} avg pts per match &nbsp;|&nbsp; Win ${Math.round(winRate(winner) * 100)}% &nbsp;|&nbsp; Diff: ${diffSign}${diff} &nbsp;|&nbsp; ${winner.wins}W - ${winner.ties}T - ${winner.losses}L`;
             podium.innerHTML = `
                 <div class="champion-banner">
-                    <h3>🏆 TOURNAMENT CHAMPION 🏆</h3>
-                    <div class="champ-name">${winner.name}</div>
-                    <div class="champ-stats">${showPts(avgActual(winner))} avg pts per match &nbsp;|&nbsp; Win ${Math.round(winRate(winner) * 100)}% &nbsp;|&nbsp; Diff: ${diffSign}${diff} &nbsp;|&nbsp; ${winner.wins}W - ${winner.ties}T - ${winner.losses}L</div>
-                    ${podiumHtml(rankStandings(participants, format))}
+                    <h3>🏆 ${shared ? 'SHARED CHAMPIONS' : 'TOURNAMENT CHAMPION'} 🏆</h3>
+                    ${champions.map(c => `<div class="champ-name">${c.name}</div>`).join('')}
+                    <div class="champ-stats">${stats}</div>
+                    ${podiumHtml(ranked)}
                     <button class="btn btn-sm btn-lime" data-share-podium onclick="document.querySelector('[data-share=live]').click()"><svg><use href="#i-share"/></svg>Share podium</button>
                     <button class="btn btn-sm btn-glass" onclick="reopenTournament()"><svg><use href="#i-refresh"/></svg>Reopen &amp; keep playing</button>
                 </div>
@@ -1941,10 +1947,14 @@
         }
     }
 
-    // Top three on steps: second, first, third.
+    // Positions one to three on steps: second, first, third. With shared positions the step shows
+    // the position, and everyone in the top three positions gets one.
     function podiumHtml(ranked) {
-        const step = (p, n) => p ? `<div class="pod pod-${n}"><span class="pod-name">${p.name}</span><span class="pod-avg">${showPts(avgActual(p))} avg</span><b>${n}</b></div>` : '';
-        return `<div class="podium">${step(ranked[1], 2)}${step(ranked[0], 1)}${step(ranked[2], 3)}</div>`;
+        const at = Rating.places(ranked, format);
+        const top = ranked.map((p, i) => ({ p, n: at[i] })).filter(e => e.n <= 3);
+        const order = top.length === 3 ? [top[1], top[0], top[2]] : top;
+        const step = ({ p, n }) => `<div class="pod pod-${n}"><span class="pod-name">${p.name}</span><span class="pod-avg">${showPts(avgActual(p))} avg</span><b>${n}</b></div>`;
+        return `<div class="podium">${order.map(step).join('')}</div>`;
     }
 
     function triggerVictoryCelebration() {
@@ -2277,6 +2287,7 @@
         let displayList = rankStandings(participants, format);
 
         const best = Rating.streaks(matchHistoryLog, participants.map(p => p.name), isTeamFormat());
+        const at = Rating.places(displayList, format);
         const tbody = document.getElementById('leaderboard-body');
         tbody.closest('table').classList.toggle('is-hybrid', format === 'hybrid');
         tbody.closest('table').classList.toggle('no-rest', isAmericanoFormat());
@@ -2285,8 +2296,8 @@
             const diffSign = diff > 0 ? '+' : '';
             const boxBadge = format === 'beat-the-box' ? `<span class="badge" style="background:var(--c-box); margin-left:6px;">Box ${p.currentBox || '-'}</span>` : '';
             
-            const isCrown = isTournamentFinished && idx === 0;
-            const rankBadge = isCrown ? '👑 #1' : `#${idx + 1}`;
+            const isCrown = isTournamentFinished && at[idx] === 1;
+            const rankBadge = isCrown ? '👑 #1' : `#${at[idx]}`;
             const rowStyle = isCrown ? 'background: var(--gold-row);' : '';
 
             return `
@@ -2506,7 +2517,7 @@
                     <div class="archive-info">
                         <h4>${t.name}</h4>
                         <div class="archive-meta">${fmtName} · ${t.maxPoints || 16} pts · ${t.date}</div>
-                        <div class="archive-chips">${statusBadge}${(() => { const top = (t.participants || []).length && matchesPlayed(rankStandings(t.participants, t.format)[0]) ? rankStandings(t.participants, t.format)[0].name : ''; return top ? `<span class="badge-winner">${t.isFinished ? '🏆 ' : 'Leader: '}${top}</span>` : ''; })()}${t._synced ? '<span class="badge-cloud" title="Saved in the online database">☁ Saved online</span>' : ''}</div>
+                        <div class="archive-chips">${statusBadge}${(() => { const first = winnerNames(t.participants || [], t.format); const top = first.length && matchesPlayed(rankStandings(t.participants, t.format)[0]) ? first.join(', ') : ''; return top ? `<span class="badge-winner">${t.isFinished ? '🏆 ' : 'Leader: '}${top}</span>` : ''; })()}${t._synced ? '<span class="badge-cloud" title="Saved in the online database">☁ Saved online</span>' : ''}</div>
                     </div>
                     <div class="archive-foot"><span>${count} ${unit} · ${t.totalCourts} ${t.totalCourts == 1 ? 'court' : 'courts'}</span><span>${t.recorded ? 'Final table only' : roundsPlayed + (roundsPlayed === 1 ? ' round played' : ' rounds played')}</span></div>
                     <div class="archive-actions">
@@ -2771,16 +2782,17 @@
         let displayList = rankStandings(t.participants || t.players || [], t.format);
 
         const best = Rating.streaks(t.matchHistory, displayList.map(p => p.name), isTeamFormat(t.format));
+        const at = Rating.places(displayList, t.format);
         document.getElementById('view-archive-leaderboard').closest('table').classList.toggle('is-hybrid', t.format === 'hybrid');
         document.getElementById('view-archive-leaderboard').closest('table').classList.toggle('no-rest', isAmericanoFormat(t.format));
         document.getElementById('view-archive-leaderboard').innerHTML = displayList.map((p, idx) => {
             const diff = shownDiff(actualPts(p), actualLost(p));
             const diffSign = diff > 0 ? '+' : '';
             const boxBadge = t.format === 'beat-the-box' ? `<span class="badge" style="background:var(--c-box); margin-left:6px;">Box ${p.currentBox || '-'}</span>` : '';
-            const isWinner = t.isFinished && idx === 0;
+            const isWinner = t.isFinished && at[idx] === 1;
             return `
                 <tr style="${isWinner ? 'background: var(--gold-row);' : ''}">
-                    <td><strong>${isWinner ? '👑 #1' : `#${idx + 1}`}</strong></td>
+                    <td><strong>${isWinner ? '👑 #1' : `#${at[idx]}`}</strong></td>
                     <td><strong>${p.name}</strong>${Rating.badges(p.rating, best.get(p.name))}${boxBadge}</td>
                     <td class="avg-col">${showPts(avgActual(p))}</td>
                     <td class="tot-col">${ptsCell(actualPts(p))}</td>

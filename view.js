@@ -116,7 +116,10 @@
         current = t;
         const kind = TEAM_FORMATS.includes(t.format) ? 'team' : 'player';
         const list = ranked(t);
-        const leader = list[0];
+        const at = Rating.places(list, t.format);
+        const champions = list.filter((p, i) => at[i] === 1);
+        const top = list.map((p, i) => ({ p, n: at[i] })).filter(e => e.n <= 3);
+        const steps = top.length === 3 ? [top[1], top[0], top[2]] : top;
         const onCourt = !t.isFinished && (t.roundActiveMatches || []).length ? t.roundActiveMatches : [];
         const resting = !t.isFinished ? (t.sittingOutThisRound || []) : [];
         const team = TEAM_FORMATS.includes(t.format);
@@ -131,10 +134,10 @@
               <h1 class="view-title">${esc(t.name)}</h1>
               <p class="spot-meta"><svg><use href="#i-calendar"/></svg><span>${esc(t.date || '')}</span><span class="spot-sep">·</span><span class="fmt-chip">${esc(fmtName(t.format).toUpperCase())}</span></p>
             </div>
-            ${t.isFinished && leader ? `<div class="view-champ">${avatar(leader.name, kind)}<div><small>Champion</small><b>${esc(title(leader.name))}</b></div></div>` : ''}
+            ${t.isFinished ? champions.map(c => `<div class="view-champ">${avatar(c.name, kind)}<div><small>${champions.length > 1 ? 'Shared champion' : 'Champion'}</small><b>${esc(title(c.name))}</b></div></div>`).join('') : ''}
           </div>
-          ${t.isFinished && list.length ? `<div class="view-podium">${[1, 0, 2].filter(i => list[i]).map(i =>
-              `<div class="pod pod-${i + 1}"><span class="pod-name">${esc(title(list[i].name))}</span><span class="pod-avg">${show(avg(list[i]))} avg</span><b>${i + 1}</b></div>`).join('')}</div>` : ''}
+          ${t.isFinished && steps.length ? `<div class="view-podium">${steps.map(({ p, n }) =>
+              `<div class="pod pod-${n}"><span class="pod-name">${esc(title(p.name))}</span><span class="pod-avg">${show(avg(p))} avg</span><b>${n}</b></div>`).join('')}</div>` : ''}
           <div class="match-center">
             <div class="mc-head"><h2 class="panel-title">Match center</h2>${t.isFinished ? '' : `<span class="chip chip-green">● Round ${t.currentRound || 1}</span>`}</div>
             <div class="tabs view-tabs">
@@ -146,7 +149,7 @@
               <thead><tr><th>#</th><th>${team ? 'Team' : 'Player'}</th><th>Avg</th><th title="All points scored in the matches played">Total pts</th><th>Win %</th><th>Diff</th><th class="vt-wide">W-T-L</th><th class="vt-wide">Played</th></tr></thead>
               <tbody>${list.map((p, i) => {
                   const diff = show(act(p)) - show(lost(p));
-                  return `<tr class="${i === 0 ? 'view-lead' : ''}"><td><strong>${i === 0 ? '👑' : i + 1}</strong></td>
+                  return `<tr class="${at[i] === 1 ? 'view-lead' : ''}"><td><strong>${at[i] === 1 ? '👑' : at[i]}</strong></td>
                     <td><button class="view-name vh-pick" data-k="${esc(keyOf(p.name))}" title="Show their matches">${avatar(p.name, kind)}<strong>${esc(title(p.name))}</strong></button>${Rating.badges(p.rating, runs.get(p.name))}</td>
                     <td><strong>${show(avg(p))}</strong></td><td>${show(act(p))}</td><td>${Math.round(win(p) * 100)}%</td><td style="color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'}">${diff > 0 ? '+' : ''}${diff}</td>
                     <td class="vt-wide">${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</td><td class="vt-wide">${p.roundsPlayed || 0}</td></tr>`;

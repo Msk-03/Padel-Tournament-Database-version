@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.14.6 – 2026-12-30
+
+- Ties: in a tournament (live or recorded), equal average points share a position, including first place and the title (1, 1, 3). Applies to each tournament’s own table, champion banner, podium, the shared page and the backup’s standings sheet, for past tournaments too. All-time player stats (titles, podiums, rating, ranking) are counted as before.
+
 ## 1.14.5 – 2026-12-28
 
 - Updated icon (ball with a seam) for the browser tab and installed app. The original logo is back beside "PadelCenter".

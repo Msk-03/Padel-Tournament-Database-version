@@ -54,17 +54,17 @@ window.Backup = (() => {
             rows: list.map(t => [
                 t.date || '', t.name, fmtName(t.format), status(t), t.totalCourts || '', (t.participants || t.players || []).length,
                 t.totalRoundsPlayed !== undefined ? t.totalRoundsPlayed : (t.totalRounds || 0), t.maxPoints || '',
-                t.isFinished && ranked(t)[0] ? ranked(t)[0].name : '', t._synced ? 'Yes' : 'No',
+                t.isFinished ? Rating.winners(ranked(t), t.format).map(p => p.name).join(', ') : '', t._synced ? 'Yes' : 'No',
                 t.historyPurgedAt ? 'Removed (60 days)' : t.recorded ? 'Final table only' : 'Kept'
             ])
         };
 
         const standingsRows = [];
-        list.forEach(t => ranked(t).forEach((p, i) => standingsRows.push([
-            t.date || '', t.name, fmtName(t.format), i + 1, p.name, r1(avgActual(p)), Math.round(winRate(p) * 1000) / 1000,
+        list.forEach(t => { const table = ranked(t), at = Rating.places(table, t.format); table.forEach((p, i) => standingsRows.push([
+            t.date || '', t.name, fmtName(t.format), at[i], p.name, r1(avgActual(p)), Math.round(winRate(p) * 1000) / 1000,
             whole(actualPts(p)), /americano/.test(t.format) ? '' : whole(p.points), whole(actualLost(p)), whole(actualPts(p)) - whole(actualLost(p)),
             matchesPlayed(p), p.wins || 0, p.ties || 0, p.losses || 0, p.byeCount || 0
-        ])));
+        ])); });
         const standings = {
             name: 'Final standings', title: 'Final standings', subtitle: 'Every tournament’s table, ordered by average actual points per match, then win %, then titles won before it.',
             columns: [

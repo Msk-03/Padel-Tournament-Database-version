@@ -74,7 +74,7 @@
     $('view-modal-resume-btn').hidden = $('view-resume-bottom').hidden = !!t.recorded;
     $('view-modal-resume-btn').textContent = t.isFinished ? 'Continue playing' : 'Resume';
     $('view-resume-bottom').querySelector('span').textContent = t.isFinished ? 'Continue playing' : 'Resume playing';
-    $('viewChip').textContent = t.recorded ? 'RECORDED RESULT' : t.isFinished ? `🏆 ${t.winner || 'COMPLETED'}` : '● IN PROGRESS';
+    $('viewChip').textContent = t.recorded ? 'RECORDED RESULT' : t.isFinished ? `🏆 ${Rating.winners(rankStandings(t.participants || [], t.format), t.format).map(p => p.name).join(', ') || t.winner || 'COMPLETED'}` : '● IN PROGRESS';
   }
 
   /* ----- New tournament: format summary card ----- */

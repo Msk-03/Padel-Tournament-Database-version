@@ -6,7 +6,7 @@
 //   GET              → purge if over the size limit
 //   GET ?force=1     → purge now whatever the size (master key only)
 //   GET ?dry=1       → only report what would be removed
-import { getSql, json, route, roleOf, rankParticipants, nameKey, HttpError } from './_lib/db.js';
+import { getSql, json, route, roleOf, rankParticipants, rankPlaces, nameKey, HttpError } from './_lib/db.js';
 
 const HEAVY = ['matchHistory', 'fullPrecomputedSchedule', 'partnerCountMatrix', 'lastPartnerRound', 'teamOpponentCount',
                'lastTeamOpponentRound', 'roundActiveMatches', 'sittingOutThisRound', 'beatTheBoxPositions', 'roundSnapshots', 'flowQueue'];
@@ -19,7 +19,8 @@ async function rerank(sql) {
   for (const t of rows) {
     const people = (typeof t.participants === 'string' ? JSON.parse(t.participants) : t.participants) || [];
     const seen = new Set(), ranks = [];
-    rankParticipants(people, t.format).forEach((p, i) => {
+    const table = rankParticipants(people, t.format), at = rankPlaces(table, t.format);
+    table.forEach((p, i) => {
       const key = nameKey(p.name);
       if (!seen.has(key)) { seen.add(key); ranks.push({ key, rank: i + 1, name: String(p.name).trim() }); }
     });
@@ -28,7 +29,8 @@ async function rerank(sql) {
         FROM jsonb_to_recordset(${JSON.stringify(ranks)}::jsonb) AS r(key text, rank int), players p
        WHERE e.tournament_id = ${t.id} AND p.id = e.player_id AND p.name_key = r.key AND e.final_rank <> r.rank
       RETURNING e.player_id`;
-    const winner = t.is_finished && ranks[0] ? ranks[0].name : null;
+    const champions = table.filter((p, i) => at[i] === 1).map(p => String(p.name).trim());
+    const winner = (t.is_finished && champions.join(', ')) || null;
     if (winner !== t.winner) await sql`UPDATE tournaments SET winner = ${winner} WHERE id = ${t.id}`;
     if (changed.length || winner !== t.winner) fixed++;
   }

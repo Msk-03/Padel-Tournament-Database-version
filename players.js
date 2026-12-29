@@ -606,7 +606,7 @@ window.Players = (() => {
         };
         swapState(t);
         (t.roundSnapshots || []).forEach(swapState);
-        t.winner = swapTeamText(t.winner);
+        t.winner = typeof t.winner === 'string' ? t.winner.split(', ').map(swapTeamText).join(', ') : t.winner;
         (t.matchHistory || []).forEach(r => {
             (r.matches || []).forEach(m => { m.team1 = swapTeamText(m.team1); m.team2 = swapTeamText(m.team2); });
             (r.byesApplied || []).forEach(b => { b.name = swap(b.name); });

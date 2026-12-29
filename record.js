@@ -145,7 +145,7 @@ window.Recorder = (() => {
             totalCourts: parseInt($('rec-courts').value) || 1,
             currentRound: rounds + 1,
             totalRoundsPlayed: rounds,
-            winner: list[0] ? list[0].name : '-',
+            winner: Rating.winners(list, 'recorded').map(p => p.name).join(', ') || '-',
             isFinished: true,
             recorded: true,
             participants,

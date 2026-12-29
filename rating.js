@@ -11,6 +11,21 @@
     const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
     // Map of player (name in lower case) → { rating: number | null, matches }
+    // The position of each entry of an already sorted table. Equal average points share a position
+    // (1, 1, 3); win %, titles and difference then only decide the order they are listed in.
+    // Beat the Box shares only inside one box. Someone who has not played shares with nobody.
+    function places(sorted, format) {
+        const played = p => p.roundsPlayed || (p.wins || 0) + (p.ties || 0) + (p.losses || 0);
+        const avg = p => (typeof p.rawPoints === 'number' ? p.rawPoints : p.points || 0) / played(p);
+        const tied = (a, b) => played(a) > 0 && played(b) > 0 && Math.abs(avg(a) - avg(b)) < 1e-9
+            && !(format === 'beat-the-box' && a.currentBox !== b.currentBox);
+        const out = [];
+        sorted.forEach((p, i) => out.push(i && tied(sorted[i - 1], p) ? out[i - 1] : i + 1));
+        return out;
+    }
+    // Everyone in first place.
+    const winners = (sorted, format) => { const at = places(sorted, format); return sorted.filter((p, i) => at[i] === 1); };
+
     function compute(tournaments, now = new Date()) {
         const since = iso(new Date(now.getFullYear(), now.getMonth() - MONTHS, now.getDate())), today = iso(now);
         const events = new Map();
@@ -84,5 +99,5 @@
         return both ? `<span class="badges">${both}</span>` : '';
     }
 
-    g.Rating = { compute, titles, streaks, badges, chip, fire, isTeamFormat: f => TEAM_FORMATS.includes(f), key };
+    g.Rating = { places, winners, compute, titles, streaks, badges, chip, fire, isTeamFormat: f => TEAM_FORMATS.includes(f), key };
 })(globalThis);

@@ -19,7 +19,7 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
   - Hybrid (2 Americano rounds, then Mexicano seeding with challenge rounds, no multipliers; see below)
 - **1–8 courts**, match targets of 8 / 16 / 20 / 24 / 32 points
 - **Live scoring** with automatic re-ranking after each round and byes handled for you
-- **Leaderboard** ordered by average actual points per match, then win %, then points difference (Beat the Box keeps box order first). Actual points are match points at 1.0x; "Matchmaking pts" (with rest points and multipliers) are only used for pairing
+- **Leaderboard** ordered by average actual points per match, then win %, then titles, then points difference (Beat the Box keeps box order first). In a tournament’s own standings, equal average points share a position, first place included (1, 1, 3); all-time stats follow the listed order. Actual points are match points at 1.0x; "Matchmaking pts" (with rest points and multipliers) are only used for pairing
 - **Americano:** everyone partners everyone exactly once, then it ends; teams are balanced by skill rating
 - **Skill rating (0–10)** from the last 30 matches within 4 months (20 needed): 40% win rate, 25% points share, 25% titles, 10% podiums. 🔥 shows the longest win streak
 - **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
@@ -27,7 +27,7 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **Match history** and, for Americano formats, a full upcoming-rounds schedule
 - **Archive:** every tournament auto-saves; resume, review or delete it later
 - **Online database (new):** tournaments sync to Postgres, so the archive is the same on every phone and laptop and survives clearing the browser
-- **Player stats:** all-time table of every player and team, ranked by win %, then titles, then points difference; the main list needs 30+ matches and "All players" shows everyone. Period filter, photos, nickname and playing side, and merging of duplicate names (master key)
+- **Player stats:** all-time table of every player and team, ranked by average points per match, then win %, then titles; the main list needs 30+ matches and "All players" shows everyone. Period filter, photos, nickname and playing side, and merging of duplicate names (master key)
 - **Record past tournaments:** add an old tournament from its final table (points won/lost, W/T/L per player); it goes into the archive, the database and Player stats
 - **Champion celebration** with confetti when a tournament is finished
 - **Watch live:** two camera views from Cloudflare Stream (setup in `STREAMING.md`)
