@@ -107,6 +107,7 @@
       <button class="nav-item" data-nav="live" title="Live tournament"><svg><use href="#i-play"/></svg><span>Live tournament</span><i class="live-dot" id="liveDot" hidden></i></button>
       <button class="nav-item" data-nav="vault" title="Archive"><svg><use href="#i-archive"/></svg><span>Archive</span><b class="nav-badge" id="navArchiveCount">0</b></button>
       <button class="nav-item" data-nav="players" title="Player stats"><svg><use href="#i-users"/></svg><span>Player stats</span></button>
+      <button class="nav-item" data-nav="analysis" title="Analysis"><svg><use href="#i-chart"/></svg><span>Analysis</span></button>
       <button class="nav-item" data-nav="record" title="Record a past tournament"><svg><use href="#i-record"/></svg><span>Record past</span></button>
       <button class="nav-item" data-nav="watch" title="Watch live"><svg><use href="#i-video"/></svg><span>Watch live</span></button>
     </nav>
@@ -362,6 +363,23 @@
       <input type="file" id="pl-photo-input" accept="image/*" hidden>
     </section>
 
+    <!-- ANALYSIS (filled by analysis-ui.js) -->
+    <section class="screen hidden" id="analysis-screen">
+      <div class="an-filters" id="an-filters" role="group" aria-label="Filters" hidden>
+        <label class="an-f an-f-player"><span>Player</span><select id="an-player"></select></label>
+        <div class="an-f"><span id="an-period-label">Period</span><div class="seg" id="an-period" role="group" aria-labelledby="an-period-label"><button type="button" data-period="all">All-time</button><button type="button" data-period="month">Monthly</button></div></div>
+        <label class="an-f" id="an-month-box" hidden><span>Month</span><select id="an-month"></select></label>
+        <label class="an-f" id="an-kind-box" hidden><span>Matches</span><select id="an-kind"><option value="all">All formats</option><option value="individual">Individual formats</option><option value="team">Team formats</option></select></label>
+      </div>
+      <div class="tabs an-tabs" id="an-tabs" role="tablist" aria-label="Analysis" hidden>
+        <button type="button" class="tab-btn" role="tab" data-section="performance">Performance</button>
+        <button type="button" class="tab-btn" role="tab" data-section="teammates">Teammates</button>
+        <button type="button" class="tab-btn" role="tab" data-section="opponents">Opponents</button>
+        <button type="button" class="tab-btn" role="tab" data-section="method"><span class="an-long">How it’s calculated</span><span class="an-short" aria-hidden="true">Method</span></button>
+      </div>
+      <div id="an-body"></div>
+    </section>
+
     <!-- 6. RECORD A PAST TOURNAMENT -->
     <section class="screen hidden" id="record-screen">
       <div class="panel form-card">
@@ -409,6 +427,7 @@
     <button data-nav="live"><svg><use href="#i-play"/></svg><span>Live</span></button>
     <button data-nav="vault"><svg><use href="#i-archive"/></svg><span>Archive</span></button>
     <button data-nav="players"><svg><use href="#i-users"/></svg><span>Players</span></button>
+    <button data-nav="analysis"><svg><use href="#i-chart"/></svg><span>Analysis</span></button>
     <button data-nav="watch"><svg><use href="#i-video"/></svg><span>Watch</span></button>
   </nav>
 
@@ -520,6 +539,8 @@
 <script src="app.js"></script>
 <script src="bgremove.js"></script>
 <script src="players.js"></script>
+<script src="analysis.js"></script>
+<script src="analysis-ui.js"></script>
 <script src="record.js"></script>
 <script src="names.js"></script>
 <script src="xlsx.js"></script>

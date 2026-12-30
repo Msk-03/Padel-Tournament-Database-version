@@ -685,7 +685,7 @@ window.Players = (() => {
         const pr = CloudSync.getProfile(ui.kind, from.key);
         if (pr) { if (!CloudSync.getProfile(ui.kind, keep.key)) CloudSync.setProfile(ui.kind, keep.key, pr); CloudSync.setProfile(ui.kind, from.key, { nickname: '', side: '' }); }
         if (liveId && ids.has(liveId)) {
-            const screens = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen', 'live-video-screen'];
+            const screens = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'analysis-screen', 'record-screen', 'live-video-screen'];
             resumeTournamentById(liveId);
             screens.forEach(id => document.getElementById(id).classList.toggle('hidden', id !== 'players-screen'));
         }

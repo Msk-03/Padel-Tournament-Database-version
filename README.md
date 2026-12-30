@@ -28,6 +28,7 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **Archive:** every tournament auto-saves; resume, review or delete it later
 - **Online database (new):** tournaments sync to Postgres, so the archive is the same on every phone and laptop and survives clearing the browser
 - **Player stats:** all-time table of every player and team, ranked by average points per match, then win %, then titles; the main list needs 30+ matches and "All players" shows everyone. Period filter, photos, nickname and playing side, and merging of duplicate names (master key)
+- **Analysis:** one player's monthly trends, any two months compared, best teammates (win %, from 5 matches together) and closest rivals (most matches decided by 3 points or less), all-time or per month. Every chart has a table, and "How it's calculated" lists the rules
 - **Record past tournaments:** add an old tournament from its final table (points won/lost, W/T/L per player); it goes into the archive, the database and Player stats
 - **Champion celebration** with confetti when a tournament is finished
 - **Watch live:** two camera views from Cloudflare Stream (setup in `STREAMING.md`)
@@ -193,6 +194,8 @@ app.js                  Tournament engine: scheduling, scoring, ranking, archive
 cloud.js                Storage on the device + sync with the online database
 safe.js                 Cleans names and saved text (used by the app, shared page and server)
 players.js              Player stats screen
+analysis.js             Analysis: calculations (thresholds at the top: CLOSE_MARGIN, MIN_TOGETHER, MIN_AGAINST)
+analysis-ui.js          Analysis: page, charts and tables
 record.js               Record a past tournament (final table entry)
 names.js                Saved-name drop-down on the name boxes
 rating.js               Skill rating and win streaks

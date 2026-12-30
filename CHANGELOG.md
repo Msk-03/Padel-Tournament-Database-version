@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.15.0 – 2026-12-30
+
+- New **Analysis** page (side menu and phone bar) for one player at a time, all-time or for one month:
+  - **Performance:** average points scored, win %, points scored and conceded, and net difference; month-by-month charts; any two months compared.
+  - **Teammates:** ranked by win % from 5 matches together, with average points, longest winning run and current run. Others are listed under "Not enough matches".
+  - **Opponents:** the closest rival is the one with the most close matches (3 points apart or less), as individual opponents or exact pairs. Under 3 matches it is marked provisional.
+  - **How it's calculated:** every definition, and which matches are used.
+- It counts finished tournaments and actual match points, like Player stats, and also team formats when both names are given ("Ali & Omar"). Works offline. No database changes.
+
 ## 1.14.7 – 2026-12-30
 
 - Average points show up to two decimals (10, 10.5, 9.36) in every table, podium, champion banner, Player stats, the shared page and the Excel backup. Total points stay whole numbers.

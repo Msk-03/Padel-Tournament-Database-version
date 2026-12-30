@@ -2,14 +2,15 @@
    summary tiles, live/archive metrics, online-database dialog, PWA install. Engine lives in app.js. */
 (() => {
   const $ = id => document.getElementById(id);
-  const SCREENS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'record-screen', 'live-video-screen'];
-  const NAV_OF = { 'setup-screen': 'setup', 'tournament-screen': 'live', 'vault-screen': 'vault', 'archive-view-screen': 'vault', 'players-screen': 'players', 'record-screen': 'record', 'live-video-screen': 'watch' };
+  const SCREENS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'analysis-screen', 'record-screen', 'live-video-screen'];
+  const NAV_OF = { 'setup-screen': 'setup', 'tournament-screen': 'live', 'vault-screen': 'vault', 'archive-view-screen': 'vault', 'players-screen': 'players', 'analysis-screen': 'analysis', 'record-screen': 'record', 'live-video-screen': 'watch' };
   const TITLES = {
     'setup-screen': ['New tournament', 'Choose a format, courts and players'],
     'tournament-screen': ['Live tournament', 'Enter scores court by court, then submit the round'],
     'vault-screen': ['Tournaments', 'Resume, review or delete saved tournaments'],
     'archive-view-screen': ['Tournament details', 'Final standings and match log'],
     'players-screen': ['Player stats', 'Career records across every tournament'],
+    'analysis-screen': ['Analysis', 'Monthly trends, best teammates and closest rivals'],
     'record-screen': ['Record a past tournament', 'Add an old tournament from its final table'],
     'live-video-screen': ['Watch live', 'Choose your view']
   };
@@ -143,6 +144,7 @@
     const cur = current();
     if (cur === 'archive-view-screen') return '#/archive/' + encodeURIComponent(currentlyViewingArchiveId || '');
     if (cur === 'players-screen') { const p = window.Players && Players.selected(); return '#/players' + (p ? '/' + encodeURIComponent(p) : ''); }
+    if (cur === 'analysis-screen') return '#/analysis' + (window.AnalysisPage ? AnalysisPage.path() : '');
     return { 'setup-screen': '#/new', 'tournament-screen': '#/live/' + encodeURIComponent(typeof tournamentId !== 'undefined' ? tournamentId : ''), 'vault-screen': '#/archive', 'record-screen': '#/record', 'live-video-screen': '#/watch' }[cur];
   }
   function writeRoute() {
@@ -152,7 +154,7 @@
   }
   let waiting = null;   // a linked tournament that has not been downloaded yet
   function applyRoute(hash) {
-    const [, page, arg] = (hash || '').split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return ''; } });
+    const [, page, arg, part] = (hash || '').split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return ''; } });
     routing = true;
     waiting = null;
     const rec = arg && saved().find(t => t.id === arg);
@@ -164,6 +166,7 @@
       if (rec) { go('vault'); viewTournamentDetails(arg); } else { go('vault'); waiting = hash; }
     } else if (page === 'archive') go('vault');
     else if (page === 'players') { go('players'); if (arg) Players.open(arg); }
+    else if (page === 'analysis') { showScreen('analysis-screen'); AnalysisPage.open(arg, part); }
     else if (page === 'record') go('record');
     else if (page === 'watch') go('watch');
     else if (page === 'new') go('setup');
@@ -178,6 +181,7 @@
     if (n === 'setup') showScreen('setup-screen');
     else if (n === 'live') showScreen('tournament-screen');
     else if (n === 'players') { showScreen('players-screen'); Players.render(); }
+    else if (n === 'analysis') { showScreen('analysis-screen'); AnalysisPage.render(); }
     else if (n === 'record') { showScreen('record-screen'); Recorder.open(); }
     else if (n === 'watch') showScreen('live-video-screen');
     else { showScreen('vault-screen'); openVaultScreen(); }
