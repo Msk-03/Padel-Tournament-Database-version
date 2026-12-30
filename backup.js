@@ -1,4 +1,4 @@
-/* Excel backup (master key): everything in the archive as a tidy, presentation-ready workbook.
+/* Excel backup (master key): every tournament as a tidy, presentation-ready workbook.
    Sheets: Overview · Player stats and Team stats (latest matches, then all time) · Tournaments · Final standings · Matches. */
 window.Backup = (() => {
     const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
@@ -102,7 +102,7 @@ window.Backup = (() => {
         const teamSheet = hasTeams ? careerSheet('team', 'Team stats', 'latest') : null, teamsAll = hasTeams ? careerSheet('team', 'Team stats', 'all') : null;
         const leader = playerSheet && playerSheet.rows.find(r => r[0] === 1);
         const overview = {
-            name: 'Overview', title: 'Padel Center – backup', subtitle: `Generated ${generated}`, autoFilter: false, freezeHeader: false, zebra: true,
+            name: 'Overview', title: 'PadelCenter backup', subtitle: `Generated ${generated}`, autoFilter: false, freezeHeader: false, zebra: true,
             columns: [{ header: 'Summary', width: 34 }, { header: 'Value', width: 30, type: 'int' }],
             rows: [
                 ['Tournaments', list.length], ['Completed', finished.length], ['In progress', list.filter(t => !t.isFinished).length],
@@ -118,7 +118,7 @@ window.Backup = (() => {
     }
 
     async function download() {
-        if (!window.CloudSync || !CloudSync.isMaster()) { alert('The Excel backup needs the master key. Enter it in Online database first.'); return; }
+        if (!window.CloudSync || !CloudSync.isMaster()) { Kit.tell('Only the master can do this', 'Log in as the master, or use the master key.'); return false; }
         try { if (CloudSync.state.api === 'up') await CloudSync.syncNow(); } catch (e) {}
         const blob = build();
         const a = document.createElement('a');

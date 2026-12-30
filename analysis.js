@@ -1,16 +1,16 @@
-/* Analysis: the calculations behind the Analysis page (analysis-ui.js). No page code here, so every
+/* Analysis: the calculations behind a player's page (profile.js). No page code here, so every
    chart, card and table uses the same formulas.
 
    What counts
    - Matches of finished tournaments. Points are match points at 1.0x (no rest points, no multipliers),
-     the same as in Player stats. In doubles each player gets the score of their team.
+     the same as in the Players ranking. In doubles each player gets the score of their team.
    - A match belongs to the date of its tournament (a calendar day chosen by the organiser), so the
      month never depends on the time zone of the device.
    - Team formats count for both partners when the team is saved as "Ali & Omar".
    - Performance uses each tournament's table, so results recorded from paper count too. Teammates and
      opponents need the match list, which those tournaments don't have; nothing is guessed.
    - The main view is a player's latest MAX_MATCHES matches; "All-time" uses every match. Both need
-     MIN_MATCHES matches. A month needs MIN_TOURNAMENTS tournaments. Player stats and the Excel backup
+     MIN_MATCHES matches. A month needs MIN_TOURNAMENTS tournaments. The Players ranking and the Excel backup
      follow the same rules through takeLatest().
    - Players are told apart by name (ignoring case and extra spaces), like everywhere in the app. */
 (g => {
@@ -115,7 +115,7 @@
             if (!read.any) info.tablesOnly++;
             if (date) { if (!info.from) info.from = date; info.to = date; }
 
-            // Results per player, from the tournament's table (same figures as Player stats).
+            // Results per player, from the tournament's table (same figures as the Players ranking).
             const seen = new Set();
             for (const p of t.participants || t.players || []) {
                 if (!p || !key(p.name) || seen.has(key(p.name))) continue;

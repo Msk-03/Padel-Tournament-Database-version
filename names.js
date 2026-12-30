@@ -1,13 +1,13 @@
-// Saved player and team names: a sorted drop-down on every name box (new tournament and
-// Record past). Names already entered in another box are left out. A new name can still be typed.
+// Saved names of players and pairs: a sorted list under every name box of "Add a past result". Names
+// already entered in another box are left out. A new name can still be typed.
 (() => {
     const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
-    const BOXES = '#participant-grid .pill-input, #rec-body .rec-name';
+    const BOXES = '#rec-body .rec-name';
     const key = s => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
     const members = name => key(name).split(/\s*&\s*/).filter(Boolean);
     let input = null, list = null, active = -1;
 
-    const teamBox = el => TEAM_FORMATS.includes(document.getElementById(el.closest('#rec-body') ? 'rec-format' : 'tournament-type').value);
+    const teamBox = () => TEAM_FORMATS.includes(document.getElementById('rec-format').value);
 
     // From every saved tournament. Player boxes also offer the members of saved teams ("Ali & Omar").
     function saved(team) {
@@ -24,9 +24,9 @@
     }
 
     function matches(el) {
-        const others = [...el.closest('#participant-grid, #rec-body').querySelectorAll(BOXES)].filter(x => x !== el);
+        const others = [...el.closest('#rec-body').querySelectorAll(BOXES)].filter(x => x !== el);
         const taken = new Set(others.flatMap(x => members(x.value)));
-        const all = saved(teamBox(el));
+        const all = saved(teamBox());
         const typed = key(el.value);
         // A box that already holds a saved name shows the whole list again, so it can be swapped.
         const filter = all.some(n => key(n) === typed) ? '' : typed;
@@ -41,16 +41,18 @@
 
     function place() {
         if (!list) return;
-        const r = (input.closest('.participant-pill') || input).getBoundingClientRect();
+        const r = input.getBoundingClientRect();
         list.style.left = `${r.left + window.scrollX}px`;
         list.style.top = `${r.bottom + window.scrollY + 4}px`;
         list.style.width = `${Math.max(r.width, 180)}px`;
     }
 
-    function open(el) {
-        const names = matches(el);
+    // typed: a name typed in full needs no list.
+    function open(el, typed) {
+        const names = matches(el), now = key(el.value);
         close();
-        if (!names.length) return;
+        const full = typed && names.some(n => key(n) === now) && names.filter(n => key(n).includes(now)).length === 1;
+        if (!names.length || full) return;
         input = el;
         list = document.createElement('ul');
         list.className = 'name-list'; list.id = 'name-list'; list.setAttribute('role', 'listbox');
@@ -74,18 +76,12 @@
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
         close();
-        // New tournament: carry on to the next empty box.
-        if (el.closest('#participant-grid')) {
-            const boxes = [...document.querySelectorAll('#participant-grid .pill-input')];
-            const next = boxes.slice(boxes.indexOf(el) + 1).find(x => !x.value.trim());
-            if (next) next.focus(); else el.blur();
-        }
     }
 
     const isBox = el => el instanceof Element && el.matches(BOXES);
     document.addEventListener('focusin', e => { if (isBox(e.target)) open(e.target); else close(); });
     document.addEventListener('click', e => { if (isBox(e.target) && !list) open(e.target); });
-    document.addEventListener('input', e => { if (isBox(e.target) && e.isTrusted) open(e.target); });
+    document.addEventListener('input', e => { if (isBox(e.target) && e.isTrusted) open(e.target, true); });
     document.addEventListener('focusout', e => { if (e.target === input) close(); });
     document.addEventListener('keydown', e => {
         if (!list || e.target !== input) return;

@@ -1,15 +1,27 @@
 {
-  "name": "Padel Tournament Center",
-  "short_name": "Padel Center",
-  "description": "Padel Tournament Manager for Americano, Mexicano, and Beat the Box",
+  "name": "PadelCenter",
+  "short_name": "PadelCenter",
+  "description": "Run a padel night: Americano, Mexicano, Hybrid and Beat the Box, with live scores and rankings",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F8FAFC",
-  "theme_color": "#F8FAFC",
+  "background_color": "#F0E3CB",
+  "theme_color": "#F0E3CB",
   "icons": [
-    { "src": "padel_app_icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "padel_app_icon_512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "padel_app_icon_maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "padel_app_icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    { "src": "padel_app_icon_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    { "src": "padel_app_icon_maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

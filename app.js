@@ -1,4 +1,6 @@
-/* Padel Tournament Center – engine (logic unchanged; colours come from the theme variables in style.css).
+/* Padel Tournament Center – the engine: pairings, scoring, rest points, score corrections, saving and
+   merging. It draws nothing. After every change it sends "padel:engine", and the pages (live.js,
+   tournaments.js, home.js) draw themselves again.
    Saving and loading lives in cloud.js (this device + online database). */
 
     // POINTS: exact values are stored and used for every calculation and for ranking
@@ -36,30 +38,9 @@
     let fullPrecomputedSchedule = [];
     let hybridState = null;   // Hybrid mode only: phase, last court groups, challenge progress, last partners
 
-    let currentlyViewingArchiveId = null;
-
-    // Start with clean blank participant rosters
-    const defaultIndividualArray = [];
-    const defaultTeamArray = [];
-
-    function getOrdinalSuffix(day) {
-        if (day > 3 && day < 21) return 'th';
-        switch (day % 10) {
-            case 1:  return "st";
-            case 2:  return "nd";
-            case 3:  return "rd";
-            default: return "th";
-        }
-    }
-
-    function formatDisplayDate(dateObj) {
-        const day = dateObj.getDate();
-        const suffix = getOrdinalSuffix(day);
-        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        const month = months[dateObj.getMonth()];
-        const year = dateObj.getFullYear();
-        return `${day}${suffix} ${month} ${year}`;
-    }
+    // Scores typed for the round on court, before it is finished: { "match key": [team 1, team 2] }.
+    // They are saved with the tournament, so other devices and the Watch page see them.
+    let draft = {};
 
     function formatTitleName(fmtVal) {
         switch(fmtVal) {
@@ -74,28 +55,6 @@
         }
     }
 
-    function updateDefaultTournamentName() {
-        const dateInput = document.getElementById('tournament-date').value;
-        const fmt = document.getElementById('tournament-type').value;
-        
-        let d;
-        if (dateInput) {
-            const parts = dateInput.split('-');
-            d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-        } else {
-            d = new Date();
-        }
-        
-        const formattedDate = formatDisplayDate(d);
-        const formatTitle = formatTitleName(fmt);
-        const nameInput = document.getElementById('tournament-name');
-        // Only replace the name if it is empty or still the one we generated; a typed name is kept.
-        if (!nameInput.value.trim() || nameInput.value === lastAutoTournamentName) {
-            lastAutoTournamentName = `${formatTitle} - ${formattedDate}`;
-            nameInput.value = lastAutoTournamentName;
-        }
-    }
-    let lastAutoTournamentName = '';
     // Americano formats end by themselves after the full rotation; once reopened they keep going
     // (extra rounds seeded by standings) until you finish them by hand.
     let playingExtraRounds = false;
@@ -106,247 +65,14 @@
     let roundSnapshots = [];
     let editLockRound = 0;
     let savedAt = null;
-    let editingRound = null;
     const EDIT_WINDOW_MS = 15 * 60 * 1000;
-
-    window.addEventListener('DOMContentLoaded', () => {
-        const today = new Date();
-        const yyyy = today.getFullYear();
-        const mm = String(today.getMonth() + 1).padStart(2, '0');
-        const dd = String(today.getDate()).padStart(2, '0');
-        document.getElementById('tournament-date').value = `${yyyy}-${mm}-${dd}`;
-        
-        updateDefaultTournamentName();
-        updateArchiveCountBadge();
-        onFormatChange();
-    });
-
-    function onDateChange() {
-        updateDefaultTournamentName();
-    }
 
     function isTeamFormat(fmt = format) {
         return fmt === 'team-mexicano' || fmt === 'team-americano' || fmt === 'beat-the-box';
     }
 
-    function toggleFormatBubble(e) {
-        if (e) e.stopPropagation();
-        const bubble = document.getElementById('format-bubble');
-        const partBubble = document.getElementById('participant-bubble');
-        if (partBubble) partBubble.classList.add('hidden');
-        bubble.classList.toggle('hidden');
-    }
-
-    function toggleParticipantBubble(e) {
-        if (e) e.stopPropagation();
-        const bubble = document.getElementById('participant-bubble');
-        const fmtBubble = document.getElementById('format-bubble');
-        if (fmtBubble) fmtBubble.classList.add('hidden');
-        bubble.classList.toggle('hidden');
-    }
-
-    document.addEventListener('click', (e) => {
-        const fmtBubble = document.getElementById('format-bubble');
-        const fmtIcon = document.getElementById('info-icon');
-        if (fmtBubble && !fmtBubble.classList.contains('hidden')) {
-            if (!fmtBubble.contains(e.target) && e.target !== fmtIcon) {
-                fmtBubble.classList.add('hidden');
-            }
-        }
-
-        const partBubble = document.getElementById('participant-bubble');
-        const partIcon = document.getElementById('participant-info-icon');
-        if (partBubble && !partBubble.classList.contains('hidden')) {
-            if (!partBubble.contains(e.target) && e.target !== partIcon) {
-                partBubble.classList.add('hidden');
-            }
-        }
-    });
-
-    // The number of players the user picked. More courts may raise the count for a while; going back
-    // to fewer courts restores the choice.
-    let chosenCount = null;
-    function populateParticipantCountDropdown(desiredCount = null) {
-        if (desiredCount !== null) chosenCount = desiredCount;
-        const fmt = document.getElementById('tournament-type').value;
-        const courtCount = parseInt(document.getElementById('court-count').value) || 2;
-        const countSelect = document.getElementById('participant-count');
-        const isTeam = isTeamFormat(fmt);
-
-        const minRequired = isTeam ? (courtCount * 2) : (courtCount * 4);
-        // Hybrid: 4 or 5 players per court (the 5th rests in turn), so at most 5 per court.
-        const maxRange = fmt === 'hybrid' ? courtCount * 4 + 3 : (isTeam ? 16 : 32);
-
-        let currentVal = desiredCount !== null ? desiredCount : (chosenCount ?? NaN);
-        if (isNaN(currentVal) || currentVal < minRequired) {
-            currentVal = minRequired;
-        }
-        if (currentVal > maxRange) currentVal = maxRange;
-
-        let optionsHtml = '';
-        for (let i = minRequired; i <= maxRange; i++) {
-            const unit = isTeam ? (i === 1 ? 'Team' : 'Teams') : (i === 1 ? 'Player' : 'Players');
-            const selected = (i === currentVal) ? 'selected' : '';
-            optionsHtml += `<option value="${i}" ${selected}>${i} ${unit}</option>`;
-        }
-        countSelect.innerHTML = optionsHtml;
-        return currentVal;
-    }
-
-    function getCurrentInputNames() {
-        const inputs = document.querySelectorAll('.pill-input');
-        const list = [];
-        inputs.forEach(inp => {
-            const v = inp.value.trim();
-            if (v.length > 0) list.push(v);
-        });
-        return list;
-    }
-
-    // Names typed on the setup screen, by box number. Kept when the format, courts or number of
-    // players change, so boxes that disappear get their names back if they reappear.
-    let typedParticipantNames = [];
-    function stashTypedNames() {
-        document.querySelectorAll('#participant-grid .pill-input').forEach((inp, i) => { typedParticipantNames[i] = inp.value; });
-    }
-
-    function renderParticipantGrid(count, preserveValues = true) {
-        const grid = document.getElementById('participant-grid');
-        const fmt = document.getElementById('tournament-type').value;
-        const isTeam = isTeamFormat(fmt);
-        if (preserveValues) stashTypedNames(); else typedParticipantNames = [];
-        const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-
-        let html = '';
-        for (let i = 1; i <= count; i++) {
-            let val = esc(typedParticipantNames[i - 1] || '');
-            const placeholder = isTeam ? `Team ${i} (P1 & P2)` : `Player ${i}`;
-            html += `
-                <div class="participant-pill">
-                    <span class="pill-badge">#${i}</span>
-                    <input type="text" id="participant-pill-${i}" class="pill-input" value="${val}" placeholder="${placeholder}" onkeydown="handlePillKeydown(event, ${i})" onblur="this.value = titleCaseName(this.value)" autocapitalize="words">
-                </div>
-            `;
-        }
-        grid.innerHTML = html;
-    }
-
-    function handlePillKeydown(event, index) {
-        if (event.key === 'Enter') {
-            event.preventDefault();
-            const countSelect = document.getElementById('participant-count');
-            const total = parseInt(countSelect.value);
-            
-            if (index < total) {
-                const nextInput = document.getElementById(`participant-pill-${index + 1}`);
-                if (nextInput) {
-                    nextInput.focus();
-                    nextInput.select();
-                }
-            } else {
-                const maxAllowed = isTeamFormat() ? 16 : 32;
-                if (total < maxAllowed) {
-                    const newCount = total + 1;
-                    populateParticipantCountDropdown(newCount);
-                    renderParticipantGrid(newCount, true);
-                    const newlyAddedInput = document.getElementById(`participant-pill-${newCount}`);
-                    if (newlyAddedInput) {
-                        newlyAddedInput.focus();
-                        newlyAddedInput.select();
-                    }
-                }
-            }
-        }
-    }
-
-    function onParticipantCountChange() {
-        const count = parseInt(document.getElementById('participant-count').value);
-        chosenCount = count;
-        renderParticipantGrid(count, true);
-    }
-
-    // New tournament screen (Americano formats): how long it will take, and the late-player list.
-    function updateEqualGamesInfo() {
-        const fmt = document.getElementById('tournament-type').value;
-        const box = document.getElementById('equal-games-box');
-        if (!box) return;
-        const show = fmt === 'americano' || fmt === 'team-americano';
-        box.hidden = !show;
-        if (!show) return;
-        const n = parseInt(document.getElementById('participant-count').value) || 0;
-        const courts = parseInt(document.getElementById('court-count').value) || 1;
-        const perRound = Math.max(1, Math.min(courts, Math.floor(n / (fmt === 'americano' ? 4 : 2))));
-        document.getElementById('equal-games-info').textContent = fmt === 'americano'
-            ? `Everyone partners everyone once: ${americanoMatchCount(n)} matches, about ${Math.ceil(americanoMatchCount(n) / perRound)} rounds.`
-                + (n % 4 > 1 ? ' One pair can’t be matched, so two players play one match fewer.' : '')
-            : `${americanoPlan(n, courts, true, false).rounds} rounds. The highest average wins.`;
-        renderLatePicker();
-    }
-
-    function onFormatChange() {
-        const fmt = document.getElementById('tournament-type').value;
-        const courtCount = parseInt(document.getElementById('court-count').value) || 2;
-        const pLabel = document.getElementById('participant-label');
-        const pHint = document.getElementById('participant-bubble-text');
-        const fDesc = document.getElementById('format-bubble-text');
-        const countLabel = document.getElementById('count-label');
-
-        updateDefaultTournamentName();
-
-        if (fmt === 'team-mexicano' || fmt === 'team-americano') {
-            pLabel.innerText = "Enter Teams";
-            countLabel.innerText = "Number of Teams";
-            pHint.innerText = `Requires at least ${courtCount * 2} teams (2 teams per court) for ${courtCount} court(s). Enter partners in each box (e.g. 'Partner 1 & Partner 2'). Press Enter to advance.`;
-            fDesc.innerText = fmt === 'team-mexicano' 
-                ? "Fixed Duos: Teams stay together all tournament. Matchups seeded by leaderboard standings."
-                : "Fixed Duos: Teams stay together all tournament. Full schedule generated with zero repeat matches until everyone plays each other.";
-        } else if (fmt === 'beat-the-box') {
-            pLabel.innerText = "Enter Teams";
-            countLabel.innerText = "Number of Teams";
-            pHint.innerText = `Beat the Box (King of Court): Box 1 is Top Court. Winners move UP a box, Losers move DOWN. Min ${courtCount * 2} teams for ${courtCount} court(s). Press Enter to advance.`;
-            fDesc.innerText = "King of the Court ladder: Court 1 is Box 1 (Top). Winners move UP, Losers move DOWN. Finish whenever your group decides!";
-        } else {
-            pLabel.innerText = "Enter Player Names";
-            countLabel.innerText = "Number of Players";
-            pHint.innerText = `Requires at least ${courtCount * 4} individual players (${courtCount} courts × 4 players). Press Enter to advance.`;
-            if (fmt === 'hybrid') {
-                pHint.innerText = `Hybrid: ${courtCount * 4}–${courtCount * 4 + 3} players for ${courtCount} court(s). Extra players rest in turn (nobody rests again until everyone has rested). Press Enter to advance.`;
-            }
-            fDesc.innerText = fmt === 'hybrid'
-                ? "Hybrid: 2 Americano rounds to build the leaderboard, then Mexicano seeding with no multipliers. You never partner the same player twice in a row. If the same players stay together in a leaderboard group for 2 rounds, everyone plays a challenge round (strongest with weakest: 1&8 vs 2&7, 3&6 vs 4&5)."
-                : fmt === 'super-mexicano'
-                ? "Individual Super Mexicano: Rotating partners. Rounds 1-2 flat 1.0x; from round 3 higher courts score more (2 courts: 1.1/1.0, 3 courts: 1.2/1.1/1.0, 4 courts: 1.225/1.15/1.075/1.0 ...). One court = no multipliers."
-                : (fmt === 'mexicano' 
-                    ? "Individual Mexicano: Rotating partners. Seeded by rank with flat 1.0x scoring." 
-                    : "Individual Americano: Rotating partners. Full rotation generated with zero partner repeats until everyone partners with each other.");
-        }
-
-        const count = populateParticipantCountDropdown();
-        renderParticipantGrid(count, true);
-    }
-
-    function onCourtCountChange() {
-        const fmt = document.getElementById('tournament-type').value;
-        const courtCount = parseInt(document.getElementById('court-count').value) || 2;
-        const pHint = document.getElementById('participant-bubble-text');
-        
-        if (isTeamFormat(fmt)) {
-            pHint.innerText = `Requires at least ${courtCount * 2} teams (2 teams per court) for ${courtCount} court(s). Press Enter to advance.`;
-        } else if (fmt === 'hybrid') {
-            pHint.innerText = `Hybrid: ${courtCount * 4}–${courtCount * 4 + 3} players for ${courtCount} court(s). Extra players rest in turn (nobody rests again until everyone has rested). Press Enter to advance.`;
-        } else {
-            pHint.innerText = `Requires at least ${courtCount * 4} individual players (${courtCount} courts × 4 players). Press Enter to advance.`;
-        }
-
-        const count = populateParticipantCountDropdown();
-        renderParticipantGrid(count, true);
-    }
-
-    function updateArchiveCountBadge() {
-        const list = getSavedTournaments();
-        const badge = document.getElementById('archive-count-badge');
-        if (badge) badge.innerText = list.length;
-    }
+    // Tells the pages that something changed. what: 'round' | 'score' | 'saved' | 'loaded' | 'finished' | 'closed'
+    const announce = what => { if (!merging) window.dispatchEvent(new CustomEvent('padel:engine', { detail: what })); };
 
     // Champions' names; more than one when first place is shared.
     function winnerNames(list, fmt) {
@@ -363,13 +89,14 @@
             maxPoints: maxPoints,
             totalCourts: totalCourts,
             currentRound: currentRound,
-            totalRoundsPlayed: currentRound > 1 ? currentRound - 1 : 0,
+            totalRoundsPlayed: Math.max(lastPlayedRound(), currentRound - 1),
             winner: champions.join(', ') || "-",
             isFinished: isTournamentFinished,
             participants: participants,
             beatTheBoxPositions: beatTheBoxPositions,
             roundActiveMatches: roundActiveMatches,
             sittingOutThisRound: sittingOutThisRound,
+            draft: Object.keys(draft).length ? { round: currentRound, scores: draft } : null,
             matchHistory: matchHistoryLog,
             fullPrecomputedSchedule: fullPrecomputedSchedule,
             partnerCountMatrix: partnerCountMatrix,
@@ -399,7 +126,9 @@
         const existingIdx = list.findIndex(t => t.id === tournamentId);
         const prev = existingIdx >= 0 ? list[existingIdx] : null;
         if (prev && prev._base) record._base = prev._base;
-        const ops = [...(prev && prev._ops || []), ...opBuffer.splice(0)];
+        // Of the scores typed for the round on court, only the latest of each match matters.
+        const all = [...(prev && prev._ops || []), ...opBuffer.splice(0)], latest = new Map(all.map((op, i) => [op.key, i]));
+        const ops = all.filter((op, i) => op.t !== 'score' || (op.round === currentRound && latest.get(op.key) === i));
         if (ops.length && window.CloudSync && CloudSync.hasKey()) record._ops = ops.slice(-200);
         if (existingIdx >= 0) {
             list[existingIdx] = record;
@@ -771,7 +500,6 @@
         });
     }
 
-
     /* ===================== Late players (Americano formats) =====================
        Matches are only reordered, never changed, so partners never repeat. Each match remembers the
        round it was drawn for (g). A match with a late player is held back and the other courts play.
@@ -847,25 +575,14 @@
         }));
     }
 
-    const typedByMatch = () => new Map(roundActiveMatches.map((m, i) => [matchKey(m), ['t1', 't2'].map(t => (document.getElementById(`score-${i}-${t}`) || {}).value || '')]));
-
     // Mark a player (or team) late, or arrived. The round on court is rearranged immediately.
-    function setPlayerLate(id, late, ask = true) {
+    // Scores already typed stay with their match.
+    function setPlayerLate(id, late) {
         if (isTournamentFinished || !hasSchedule() || late === lateIds.includes(id)) return;
-        const typed = typedByMatch();
-        const match = late && roundActiveMatches.find(m => matchIds(m).includes(id));
-        if (ask && match && (typed.get(matchKey(match)) || []).some(v => v !== '')
-            && !confirm(`${nameOfId(id)} is on court ${match.courtNum} and a score is typed there. Move that match to later?`)) return;
         lateIds = late ? [...lateIds, id] : lateIds.filter(x => x !== id);
         logOp({ t: 'late', id, late });
         planRounds();
         generateRound();
-        roundActiveMatches.forEach((m, i) => (typed.get(matchKey(m)) || []).forEach((v, t) => {
-            const el = document.getElementById(`score-${i}-t${t + 1}`);
-            if (el) el.value = v;
-        }));
-        document.getElementById('btn-finish-crown-action').classList.toggle('hidden', !lateIds.length);
-        if (!document.getElementById('content-upcoming').classList.contains('hidden')) renderUpcoming();
         autoSaveCurrentTournament();
     }
 
@@ -889,20 +606,6 @@
         return true;
     }
 
-    // Under the courts: who isn't here yet, and marking someone late.
-    function latePanel() {
-        if (!hasSchedule()) return '';
-        const unit = isTeamFormat() ? 'Teams' : 'Players';
-        const chips = participants.filter(p => !lateIds.includes(p.id)).map(p => `<button class="late-chip" onclick="setPlayerLate(${p.id}, true)">${p.name}</button>`).join(' ');
-        return `<div class="bye-list late-panel">
-            ${lateIds.length ? `<p><strong>${unit} not here yet:</strong> ${lateIds.map(id => `<button class="late-chip is-late" onclick="setPlayerLate(${id}, false)" title="Mark as arrived">${nameOfId(id)} <span>✓ arrived</span></button>`).join(' ')}</p>` : ''}
-            <details class="late-mark"><summary>Someone is late?</summary>
-                <div class="late-pick-list">${chips}</div>
-                <small>Their matches are held back until they arrive; the courts carry on with the players who are here.</small>
-            </details>
-        </div>`;
-    }
-
     // A tournament saved in the old court-by-court mode carries on in rounds.
     function convertCourtByCourt(t) {
         const left = t.flowQueue.filter(m => m.status !== 'done').sort((a, b) => (a.status !== 'playing') - (b.status !== 'playing'));
@@ -917,54 +620,27 @@
         planRounds();
     }
 
-    // Setup screen: list of players who will arrive late (Americano formats).
-    function renderLatePicker() {
-        const box = document.getElementById('late-pick-setup');
-        if (!box) return;
-        const on = isAmericanoFormat(document.getElementById('tournament-type').value);
-        box.hidden = !on;
-        if (!on) return;
-        const chosen = new Set([...box.querySelectorAll('input:checked')].map(i => i.value.toLowerCase()));
-        const names = getCurrentInputNames().map(cleanParticipantName).filter(Boolean);
-        const list = document.getElementById('late-pick-names');
-        list.innerHTML = names.length
-            ? names.map(n => `<label class="late-opt"><input type="checkbox" value="${n.replace(/"/g, '&quot;')}" ${chosen.has(n.toLowerCase()) ? 'checked' : ''}><span>${n}</span></label>`).join('')
-            : '<small>Type the names first.</small>';
-    }
+    // Starts a tournament. cfg: { format, points, courts, name, date, names, late }.
+    // Returns a sentence saying what is wrong, or '' when it has started.
+    function startTournament(cfg) {
+        const names = (cfg.names || []).map(cleanParticipantName).filter(Boolean);
+        const isTeam = isTeamFormat(cfg.format), unit = isTeam ? 'pairs' : 'players';
+        const minRequired = cfg.courts * (isTeam ? 2 : 4);
+        if (names.length < minRequired) return `Pick at least ${minRequired} ${unit} for ${cfg.courts} ${cfg.courts === 1 ? 'court' : 'courts'}.`;
+        if (cfg.format === 'hybrid' && names.length > cfg.courts * 4 + 3) return `${formatTitleName('hybrid')} takes at most ${cfg.courts * 4 + 3} players on ${cfg.courts} ${cfg.courts === 1 ? 'court' : 'courts'}.`;
+        if (new Set(names.map(n => n.toLowerCase())).size !== names.length) return `Every ${isTeam ? 'pair' : 'player'} needs a different name.`;
 
-    function startTournament() {
         playingExtraRounds = false;
-        roundSnapshots = []; editLockRound = 0; savedAt = null; editingRound = null;
+        roundSnapshots = []; editLockRound = 0; savedAt = null;
         lateIds = [];
+        draft = {};
         fullPrecomputedSchedule = [];
-        const rawNames = getCurrentInputNames();
-        const names = rawNames
-            .map(n => cleanParticipantName(n))
-            .filter(n => n.length > 0);
-        
-        format = document.getElementById('tournament-type').value;
-        maxPoints = parseInt(document.getElementById('match-points').value);
-        totalCourts = parseInt(document.getElementById('court-count').value);
-        tournamentName = cleanText(document.getElementById('tournament-name').value).trim() || (`${formatTitleName(format)} - ${formatDisplayDate(new Date())}`);
-        tournamentDate = document.getElementById('tournament-date').value || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+        format = cfg.format;
+        maxPoints = cfg.points;
+        totalCourts = cfg.courts;
+        tournamentDate = cfg.date;
+        tournamentName = cleanText(cfg.name || '').trim() || formatTitleName(format);
         isTournamentFinished = false;
-
-        const isTeam = isTeamFormat(format);
-        const minRequired = isTeam ? (totalCourts * 2) : (totalCourts * 4);
-
-        if (names.length < minRequired) {
-            const unit = isTeam ? "teams" : "players";
-            showFieldError(document.getElementById('participant-grid'), `Enter at least ${minRequired} ${unit} for ${totalCourts} court(s).`);
-            return;
-        }
-        if (format === 'hybrid' && names.length > totalCourts * 4 + 3) {
-            showFieldError(document.getElementById('participant-grid'), `Hybrid allows up to 3 extra players: ${totalCourts * 4}–${totalCourts * 4 + 3} players for ${totalCourts} court(s).`);
-            return;
-        }
-        if (new Set(names.map(n => n.toLowerCase())).size !== names.length) {
-            showFieldError(document.getElementById('participant-grid'), "Every player or team needs a different name.");
-            return;
-        }
 
         tournamentId = "tourney_" + Date.now();
         opBuffer = [];
@@ -1014,7 +690,7 @@
         }
 
         // Who is late (read now, so the schedule can rest them in the first rounds)
-        const lateNamesAtStart = isAmericanoFormat(format) ? new Set([...document.querySelectorAll('#late-pick-names input:checked')].map(i => i.value.toLowerCase())) : new Set();
+        const lateNamesAtStart = new Set(isAmericanoFormat(format) ? (cfg.late || []).map(n => cleanParticipantName(n).toLowerCase()) : []);
         scheduleRestFirst = new Set(participants.filter(p => lateNamesAtStart.has(p.name.toLowerCase())).map(p => p.id));
 
         // Build exact schedules with zero repeats
@@ -1032,65 +708,15 @@
         // Remember the round each match was drawn for, then hold back the late players' matches.
         fullPrecomputedSchedule.forEach(r => r.matches.forEach(m => { m.g = r.round; }));
         lateIds = participants.filter(p => lateNamesAtStart.has(p.name.toLowerCase())).map(p => p.id);
-        // the late ticks are for this tournament only
-        document.querySelectorAll('#late-pick-names input:checked').forEach(i => { i.checked = false; });
         scheduleRestFirst = new Set();
         planRounds();
         if (lateIds.length && fullPrecomputedSchedule.length) fullPrecomputedSchedule[0].matches.forEach((m, i) => { m.courtNum = i + 1; });
 
-        launchTournamentScreen();
+        rememberActive(tournamentId);
         generateRound();
         autoSaveCurrentTournament();
-    }
-
-    function launchTournamentScreen() {
-        rememberActive(tournamentId);
-        document.getElementById('active-tourney-display-title').innerText = tournamentName;
-        document.getElementById('active-tourney-display-format').innerText = format.toUpperCase().replace(/-/g, ' ');
-        document.getElementById('active-tourney-display-date').innerText = tournamentDate;
-
-        document.getElementById('th-name-label').innerText = isTeamFormat() ? "Team Name" : "Player";
-
-        const finishActionBtn = document.getElementById('btn-finish-crown-action');
-        if (finishActionBtn) {
-            if (isAmericanoFormat() && !playingExtraRounds && !lateIds.length) {
-                finishActionBtn.classList.add('hidden');
-            } else {
-                finishActionBtn.classList.remove('hidden');
-            }
-        }
-
-        document.getElementById('setup-screen').classList.add('hidden');
-        document.getElementById('vault-screen').classList.add('hidden');
-        document.getElementById('archive-view-screen').classList.add('hidden');
-        document.getElementById('tournament-screen').classList.remove('hidden');
-
-        const podium = document.getElementById('leaderboard-champion-podium');
-        if (isTournamentFinished) {
-            displayTournamentFinishedState();
-            switchTab('leaderboard');
-        } else {
-            if (podium) {
-                podium.classList.add('hidden');
-                podium.innerHTML = '';
-            }
-            document.getElementById('tournament-completed-banner').classList.add('hidden');
-            document.getElementById('round-active-container').classList.remove('hidden');
-            switchTab('active');
-        }
-    }
-
-    function switchTab(tabId) {
-        document.querySelectorAll('#tournament-screen .tab-btn').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('#tournament-screen .tab-content').forEach(c => c.classList.add('hidden'));
-        
-        document.getElementById('tab-' + tabId).classList.add('active');
-        document.getElementById('content-' + tabId).classList.remove('hidden');
-
-        if (tabId === 'history') {
-            appendHistoryView();
-        }
-        if (tabId === 'upcoming') renderUpcoming();
+        announce('loaded');
+        return '';
     }
 
     // Super Mexicano court multipliers by number of courts in use, listed Court 1 (top) first.
@@ -1128,25 +754,6 @@
     function getActualPoints(p, state = hybridState, history = matchHistoryLog) {
         const frozen = state && state.phase === 'challenge' && state.frozenPoints;
         return frozen && frozen[p.id] !== undefined ? frozen[p.id] : getRawPoints(p, history);
-    }
-
-    // Third column of the standings tables: "Actual pts" for Hybrid, "Pts (1.0x)" for the other formats.
-    function setThirdColumnHeader(fmt) {
-        document.querySelectorAll('.th-raw').forEach(th => {
-            if (fmt === 'hybrid') {
-                th.textContent = 'Actual pts';
-                th.title = 'Points from matches actually played (no rest points). Used to pair challenge rounds; frozen during a challenge and updated after its last round.';
-            } else {
-                th.textContent = 'Actual pts';
-                th.title = 'Points scored in matches at 1.0x (no multipliers, no rest points).';
-            }
-        });
-    }
-    // Hybrid only: the "Actual pts" used to pair challenge rounds (frozen during a challenge).
-    // Other formats hide this column – "Total pts" next to the average shows all points scored.
-    function thirdColumnCell(p, fmt, history, state) {
-        if (fmt === 'hybrid') return `<td class="raw-col hyb-col" title="Match points only (no rest points)">${fmtPts(getActualPoints(p, state, history))}</td>`;
-        return `<td class="raw-col hyb-col"></td>`;
     }
 
     // Points scored in matches at 1.0x (no multipliers, no rest awards). Shown in the tables and
@@ -1213,14 +820,6 @@
         const awarded = exactPts(raw * mult);
         const conceded = exactPts(Math.max(0, maxPoints - raw) * mult);
         return { court, mult, base: fmtNum(raw), awarded, conceded, note: source + multTxt };
-    }
-
-    function varCourtColor(num) {
-        const colors = [
-            "var(--court1-color)", "var(--court2-color)", "var(--court3-color)", "var(--court4-color)",
-            "var(--court5-color)", "var(--court6-color)", "var(--court7-color)", "var(--court8-color)"
-        ];
-        return colors[(num - 1) % colors.length] || "var(--court-other-color)";
     }
 
     function chooseBestPairingOnCourt(c4) {
@@ -1649,65 +1248,32 @@
     }
 
     // One-line description of the current round shown above the courts.
-    function roundInfoText(americanoInfoExtra = "") {
-        let infoStr = "";
+    // One line about the round on court, when there is something to know. Plain words.
+    function roundNote() {
         if (format === 'hybrid') {
             const st = hybridState || {};
-            if (st.roundType === 'americano') {
-                return `Americano mix (round ${currentRound} of ${HYBRID_AMERICANO_ROUNDS}): mixed courts and new partners to build the first leaderboard. No multipliers.`;
-            }
-            if (st.roundType === 'challenge') {
-                const progress = st.challengeRound > 0 ? ` So far ${st.lastGroupsChanged || 0} of ${totalCourts} groups have changed.` : '';
-                return `Challenge round ${(st.challengeRound || 0) + 1}: strong players partner weak ones (strongest with weakest first), ranked by Actual pts frozen at the start of the challenge, with new teammates and opponents. Challenges continue until every court's leaderboard group has had at least one promotion or demotion.${progress}`;
-            }
-            return "Hybrid: courts seeded by rank, no multipliers, and nobody partners the same player twice in a row.";
+            if (st.roundType === 'americano') return `Mixed courts and new partners for the first ${HYBRID_AMERICANO_ROUNDS} rounds.`;
+            if (st.roundType === 'challenge') return `Challenge round: strong players partner weaker ones.${st.challengeRound > 0 ? ` ${st.lastGroupsChanged || 0} of ${totalCourts} groups have changed so far.` : ''}`;
+            return 'Paired from the standings. Nobody has the same partner twice in a row.';
         }
-        if (format === 'super-mexicano' && totalCourts < 2) {
-            infoStr = "Single court: no multipliers, every match counts 1.0x.";
-        } else if (format === 'super-mexicano') {
-            if (currentRound < SUPER_MEXICANO_FROM_ROUND) infoStr = "Round " + currentRound + ": Flat 1.0x baseline evaluation on all courts.";
-            else infoStr = "Round " + currentRound + ": " + multiplierSummary();
-        } else if (format === 'mexicano') {
-            infoStr = "Standard Mexicano: Individual rank-seeded courts with dynamic partner shuffle.";
-        } else if (format === 'americano') {
-            infoStr = "Standard Americano: Social random partner rotation across all courts." + americanoInfoExtra;
-        } else if (format === 'team-mexicano') {
-            infoStr = "Team Mexicano: Fixed partner duos seeded onto courts strictly by team leaderboard rank.";
-        } else if (format === 'team-americano') {
-            infoStr = "Team Americano: Fixed partner duos matched up with balanced opponent rotation." + americanoInfoExtra;
-        } else if (format === 'beat-the-box') {
-            infoStr = "Beat the Box: Box 1 is the Top Court. Match winners move UP (towards Box 1), losers move DOWN!";
+        if (format === 'super-mexicano' && totalCourts > 1) return currentRound < SUPER_MEXICANO_FROM_ROUND
+            ? `Every court counts the same until round ${SUPER_MEXICANO_FROM_ROUND}.` : 'Higher courts count more when the next round is paired.';
+        if (format === 'beat-the-box') return 'Winners move up a box, losers move down.';
+        if (isAmericanoFormat()) {
+            if (playingExtraRounds) return 'Extra round, paired from the standings.';
+            if (lateIds.length) return 'The number of rounds depends on when late players arrive.';
+            return `Round ${currentRound} of ${calculateTotalAmericanoRounds()}.`;
         }
-        return infoStr;
+        return '';
     }
 
     function generateRound() {
         if (isTournamentFinished) return;
 
         planRounds();
-        const maxAmericanoRounds = calculateTotalAmericanoRounds();
-        let americanoInfoExtra = "";
-        if (format === 'americano' || format === 'team-americano') {
-            americanoInfoExtra = currentRound > maxAmericanoRounds ? ' (extra round, seeded by standings)'
-                : lateIds.length ? ' (the number of rounds depends on when late players arrive)' : ` (Round ${currentRound} of ${maxAmericanoRounds})`;
-        }
-
-        document.getElementById('round-title').innerText = 'Round ' + currentRound;
-
-        // Hybrid: build the round first so the info line can say whether it is a challenge round.
-        if (format === 'hybrid') {
-            buildHybridRound();
-            document.getElementById('multiplier-info').innerText = roundInfoText();
-            renderRoundLayout();
-            renderLeaderboard();
-            appendHistoryView();
-            return;
-        }
-
-        document.getElementById('multiplier-info').innerText = roundInfoText(americanoInfoExtra);
+        if (format === 'hybrid') { buildHybridRound(); announce('round'); return; }
 
         const isTeam = isTeamFormat();
-
 
         // Load precomputed pairings for Americano formats (guaranteeing zero repeats)
         planRounds();
@@ -1715,9 +1281,7 @@
             const planned = fullPrecomputedSchedule[currentRound - 1];
             roundActiveMatches = planned.matches;
             sittingOutThisRound = planned.byes || [];
-            renderRoundLayout();
-            renderLeaderboard();
-            appendHistoryView();
+            announce('round');
             return;
         }
 
@@ -1814,215 +1378,56 @@
             }
         }
 
-        renderRoundLayout();
-        renderLeaderboard();
-        appendHistoryView();
+        announce('round');
     }
 
-    function renderRoundLayout() {
-        const container = document.getElementById('courts-container');
-        let html = '';
-        const isTeam = isTeamFormat();
-
-        roundActiveMatches.forEach((match, idx) => {
-            let label = "1.0x Multiplier";
-            let color = varCourtColor(match.courtNum);
-            
-            if (format === 'super-mexicano') {
-                label = getCourtMultiplier(match.courtNum) + 'x Multiplier';
-            } else if (format === 'beat-the-box') {
-                label = match.courtNum === 1 ? '👑 Top Box 1' : `Box ${match.courtNum}`;
-            } else if (format === 'hybrid') {
-                label = match.challenge ? '⚡ Challenge' : (match.mixed ? 'Americano mix' : 'No multiplier');
-            }
-
-            const team1Display = isTeam ? `<span><strong>${match.p1}</strong></span>` : `<span>${match.p1}</span><span>${match.p2}</span>`;
-            const team2Display = isTeam ? `<span><strong>${match.p3}</strong></span>` : `<span>${match.p3}</span><span>${match.p4}</span>`;
-
-            const chip = (format === 'hybrid' && match.challenge) || (format === 'beat-the-box' && match.courtNum === 1) ? 'chip-lime'
-                : (format === 'super-mexicano' && getCourtMultiplier(match.courtNum) > 1) ? 'chip-green' : 'chip-grey';
-            html += `<div class="court-block">
-                <div class="court-id"><small>${format === 'beat-the-box' ? 'BOX' : 'COURT'}</small><b>${String(match.courtNum).padStart(2, '0')}</b></div>
-                <div class="match-grid">
-                    <div class="team-names team-left">${team1Display}</div>
-                    <div class="score-box">
-                        <input type="number" id="score-${idx}-t1" class="score-input" min="0" max="${maxPoints}" oninput="syncScores(${idx}, 1)" placeholder="0">
-                        <span class="vs-text">vs</span>
-                        <input type="number" id="score-${idx}-t2" class="score-input" min="0" max="${maxPoints}" oninput="syncScores(${idx}, 2)" placeholder="0">
-                    </div>
-                    <div class="team-names team-right">${team2Display}</div>
-                </div>
-                <span class="badge chip court-tag ${chip}">${label}</span>
-            </div>`;
-        });
-
-        if (!roundActiveMatches.length && lateIds.length) {
-            html += `<div class="bye-list"><strong>Every match left needs ${lateIds.map(nameOfId).join(', ')}.</strong> Tap “arrived” when they come, or finish the tournament.</div>`;
-        }
-        if (sittingOutThisRound.length > 0) {
-            const unit = isTeam ? "Team(s)" : "Player(s)";
-            const restLines = sittingOutThisRound.map(s => {
-                const p = participants.find(x => x.id === s.id) || s;
-                if (isAmericanoFormat()) return p.name;
-                const a = (format === 'hybrid' && hybridState && hybridState.roundType === 'challenge')
-                    ? (hybridChallengeRestAward(p) || { awarded: null, note: 'paid after the next challenge round: own challenge score' })
-                    : computeByeAward(p);
-                return `${p.name} <small style="color:var(--text-muted)">(${a.awarded === null ? '' : '+' + fmtPts(a.awarded) + ': '}${a.note})</small>`;
-            }).join(', ');
-            html += `<div class="bye-list">
-                <strong>Resting This Round (${unit} on Bye):</strong> ${restLines}<br>
-                <small style="color:var(--text-muted)">${isAmericanoFormat() ? '' : 'Guaranteed to play next round. '}${isAmericanoFormat() ? 'No rest points: only points scored count, and the highest average wins.' : `Rest points (1.0x scores): your average points per match so far; no matches yet = half of the match points.${format === 'super-mexicano' ? ' Then times the multiplier of the court their current standing puts them on.' : ''}`}</small>
-            </div>`;
-        }
-
-        container.innerHTML = html + latePanel();
-        const submit = document.querySelector('#round-active-container .btn-submit');
-        if (submit) submit.disabled = !roundActiveMatches.length;
+    /* ---------- scores of the round on court ---------- */
+    const draftOf = m => draft[matchKey(m)] || null;
+    // The first match on court without a score, or -1.
+    const missingScore = () => roundActiveMatches.findIndex(m => !draftOf(m));
+    let draftTimer = null;
+    // Sets one side (team 1 or 2); the other side gets the rest of the points. null empties both.
+    function setScore(index, team, value) {
+        const m = roundActiveMatches[index];
+        if (!m || isTournamentFinished) return;
+        const key = matchKey(m), v = value === null ? null : Math.max(0, Math.min(maxPoints, Math.round(value)));
+        const next = v === null ? null : team === 1 ? [v, maxPoints - v] : [maxPoints - v, v];
+        if (sameList(next, draftOf(m))) return;
+        if (next) draft[key] = next; else delete draft[key];
+        opBuffer = opBuffer.filter(op => !(op.t === 'score' && op.key === key));
+        logOp({ t: 'score', round: currentRound, key, score: next });
+        clearTimeout(draftTimer);
+        draftTimer = setTimeout(() => { draftTimer = null; autoSaveCurrentTournament(); }, 500);
+        announce('score');
     }
 
-    function syncScores(matchIdx, teamNum) {
-        const t1Input = document.getElementById('score-' + matchIdx + '-t1');
-        const t2Input = document.getElementById('score-' + matchIdx + '-t2');
-        
-        let t1Val = parseInt(t1Input.value);
-        let t2Val = parseInt(t2Input.value);
-
-        if (teamNum === 1) {
-            if (isNaN(t1Val)) { t2Input.value = ''; return; }
-            if (t1Val > maxPoints) { t1Val = maxPoints; t1Input.value = maxPoints; }
-            if (t1Val < 0) { t1Val = 0; t1Input.value = 0; }
-            t2Input.value = maxPoints - t1Val;
-        } else {
-            if (isNaN(t2Val)) { t1Input.value = ''; return; }
-            if (t2Val > maxPoints) { t2Val = maxPoints; t2Input.value = maxPoints; }
-            if (t2Val < 0) { t2Val = 0; t2Input.value = 0; }
-            t1Input.value = maxPoints - t2Val;
-        }
-    }
-
+    // Ends the tournament now, with the leader as champion. Nothing to win without a match.
     function manualFinishTournament() {
-        if (confirm("End this tournament and crown the champion based on current standings?")) {
-            triggerTournamentFinish(false);
-        }
+        if (!matchHistoryLog.length) return false;
+        triggerTournamentFinish(false);
+        return true;
     }
 
     function triggerTournamentFinish(isAutoCompleted = false) {
         if (!isAutoCompleted) logOp({ t: 'finish' });
         if (format === 'hybrid') { hybridSettlePending(); if (hybridState) hybridState.frozenPoints = null; }
         isTournamentFinished = true;
+        draft = {};
         lockPlayedRounds();
         autoSaveCurrentTournament();
-        renderLeaderboard();
-        displayTournamentFinishedState();
-        switchTab('leaderboard');
-        if (!merging) triggerVictoryCelebration();
-    }
-
-    function displayTournamentFinishedState() {
-        document.getElementById('tournament-completed-banner').classList.remove('hidden');
-        document.getElementById('round-active-container').classList.add('hidden');
-        
-        const ranked = rankStandings(participants, format);
-        const champions = Rating.winners(ranked, format);
-        const winner = champions[0];
-        const podium = document.getElementById('leaderboard-champion-podium');
-        if (winner && podium) {
-            podium.classList.remove('hidden');
-            const diff = shownDiff(actualPts(winner), actualLost(winner));
-            const diffSign = diff > 0 ? '+' : '';
-            const shared = champions.length > 1;
-            const stats = shared
-                ? `${Rating.average(avgActual(winner))} avg pts per match each`
-                : `${Rating.average(avgActual(winner))} avg pts per match &nbsp;|&nbsp; Win ${Math.round(winRate(winner) * 100)}% &nbsp;|&nbsp; Diff: ${diffSign}${diff} &nbsp;|&nbsp; ${winner.wins}W - ${winner.ties}T - ${winner.losses}L`;
-            podium.innerHTML = `
-                <div class="champion-banner">
-                    <h3>🏆 ${shared ? 'SHARED CHAMPIONS' : 'TOURNAMENT CHAMPION'} 🏆</h3>
-                    ${champions.map(c => `<div class="champ-name">${c.name}</div>`).join('')}
-                    <div class="champ-stats">${stats}</div>
-                    ${podiumHtml(ranked)}
-                    <button class="btn btn-sm btn-lime" data-share-podium onclick="document.querySelector('[data-share=live]').click()"><svg><use href="#i-share"/></svg>Share podium</button>
-                    <button class="btn btn-sm btn-glass" onclick="reopenTournament()"><svg><use href="#i-refresh"/></svg>Reopen &amp; keep playing</button>
-                </div>
-            `;
-        }
-    }
-
-    // Positions one to three on steps: second, first, third. With shared positions the step shows
-    // the position, and everyone in the top three positions gets one.
-    function podiumHtml(ranked) {
-        const at = Rating.places(ranked, format);
-        const top = ranked.map((p, i) => ({ p, n: at[i] })).filter(e => e.n <= 3);
-        const order = top.length === 3 ? [top[1], top[0], top[2]] : top;
-        const step = ({ p, n }) => `<div class="pod pod-${n}"><span class="pod-name">${p.name}</span><span class="pod-avg">${Rating.average(avgActual(p))} avg</span><b>${n}</b></div>`;
-        return `<div class="podium">${order.map(step).join('')}</div>`;
-    }
-
-    function triggerVictoryCelebration() {
-        const canvas = document.getElementById('confetti-canvas');
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
-
-        const pieces = [];
-        const numPieces = 150;
-        const colors = ['#f59e0b', '#1f9d55', '#3b82f6', '#ec4899', '#8b5cf6', '#ffffff'];
-
-        for (let i = 0; i < numPieces; i++) {
-            pieces.push({
-                x: Math.random() * canvas.width,
-                y: Math.random() * canvas.height - canvas.height,
-                size: Math.random() * 8 + 4,
-                color: colors[Math.floor(Math.random() * colors.length)],
-                speedY: Math.random() * 3 + 2,
-                speedX: Math.random() * 2 - 1,
-                rotation: Math.random() * 360,
-                rotationSpeed: Math.random() * 4 - 2
-            });
-        }
-
-        const startTime = Date.now();
-        function drawConfetti() {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            pieces.forEach(p => {
-                ctx.save();
-                ctx.translate(p.x, p.y);
-                ctx.rotate((p.rotation * Math.PI) / 180);
-                ctx.fillStyle = p.color;
-                ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
-                ctx.restore();
-
-                p.y += p.speedY;
-                p.x += p.speedX;
-                p.rotation += p.rotationSpeed;
-            });
-
-            if (Date.now() - startTime < 4500) {
-                requestAnimationFrame(drawConfetti);
-            } else {
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-            }
-        }
-        drawConfetti();
+        announce('finished');
     }
 
     function submitRound() {
-        const roundScores = roundActiveMatches.map((m, i) => [
-            parseInt(document.getElementById('score-' + i + '-t1').value),
-            parseInt(document.getElementById('score-' + i + '-t2').value)
-        ]);
-        if (!roundScores.length) return;
-        const missing = roundScores.findIndex(([a, b]) => isNaN(a) || isNaN(b));
-        if (missing >= 0) {
-            showFieldError(document.getElementById('score-' + missing + '-t1').closest('.court-block'), 'Enter the scores for every court.');
-            return;
-        }
-        applyRound(roundScores);
+        if (!roundActiveMatches.length || missingScore() >= 0) return false;
+        applyRound(roundActiveMatches.map(m => draftOf(m).slice()));
+        return true;
     }
 
     function applyRound(roundScores) {
         logOp({ t: 'round', round: currentRound, keys: roundKeys(), scores: roundScores });
         applyRoundScores(roundScores);
+        draft = {};
 
         // Check if Americano formats have completed their full round-robin
         const maxAmericanoRounds = calculateTotalAmericanoRounds();
@@ -2187,18 +1592,16 @@
     function lockPlayedRounds() {
         editLockRound = Math.max(editLockRound, lastPlayedRound());
         roundSnapshots = roundSnapshots.filter(sn => sn.currentRound > editLockRound);
-        editingRound = null;
     }
 
     // Correct the scores of a round already played. The tournament is replayed from that round with
     // the same pairings and rests, so totals, rest points, multipliers and boxes all follow the new
     // scores. The round on court now keeps its pairings.
     function editRoundScores(round, newScores) {
-        if (!canEditRound(round)) { alert('The scores of this round are locked.'); return false; }
+        if (!canEditRound(round)) return false;
         const idx = roundSnapshots.findIndex(sn => sn.currentRound === round);
         const replay = roundSnapshots.slice(idx).map(sn => JSON.parse(JSON.stringify(sn)));
         const logs = new Map(matchHistoryLog.map(r => [r.round, r]));
-        const typed = roundActiveMatches.map((m, i) => ['t1', 't2'].map(t => { const el = document.getElementById(`score-${i}-${t}`); return el ? el.value : ''; }));
         const keep = { currentRound, roundActiveMatches, sittingOutThisRound, type: hybridState ? hybridState.roundType : null };
 
         const base = replay[0];
@@ -2226,46 +1629,11 @@
         sittingOutThisRound = keep.sittingOutThisRound;
         if (format === 'hybrid') hybridConform(keep.type);
 
-        editingRound = null;
         const edited = logs.get(round);
         logOp({ t: 'edit', round, keys: edited.matches.map(m => m.team1 + '|' + m.team2), scores: newScores });
-        document.getElementById('round-title').innerText = 'Round ' + currentRound;
-        document.getElementById('multiplier-info').innerText = roundInfoText();
-        renderRoundLayout();
-        typed.forEach(([a, b], i) => {
-            const e1 = document.getElementById(`score-${i}-t1`), e2 = document.getElementById(`score-${i}-t2`);
-            if (e1) e1.value = a; if (e2) e2.value = b;
-        });
-        renderLeaderboard();
-        appendHistoryView();
         autoSaveCurrentTournament();
+        announce('round');
         return true;
-    }
-
-    // Match history editor (one round at a time).
-    function startEditRound(round) { if (canEditRound(round)) { editingRound = round; appendHistoryView(); } }
-    function cancelEditRound() { editingRound = null; appendHistoryView(); }
-    function syncEditScores(round, i, team) {
-        const a = document.getElementById(`edit-${round}-${i}-t1`), b = document.getElementById(`edit-${round}-${i}-t2`);
-        const src = team === 1 ? a : b, other = team === 1 ? b : a;
-        let v = parseInt(src.value);
-        if (isNaN(v)) { other.value = ''; return; }
-        v = Math.max(0, Math.min(maxPoints, v));
-        src.value = v;
-        other.value = maxPoints - v;
-    }
-    function saveEditRound(round) {
-        const log = matchHistoryLog.find(r => r.round === round);
-        if (!log) return;
-        const scores = log.matches.map((m, i) => [
-            parseInt(document.getElementById(`edit-${round}-${i}-t1`).value),
-            parseInt(document.getElementById(`edit-${round}-${i}-t2`).value)
-        ]);
-        if (scores.some(([a, b]) => isNaN(a) || isNaN(b))) { showFieldError(document.getElementById(`edit-${round}-0-t1`).closest('.history-item'), 'Enter both scores for every court.'); return; }
-        if (scores.every(([a, b], i) => a === log.matches[i].score1 && b === log.matches[i].score2)) { cancelEditRound(); return; }
-        const later = lastPlayedRound() > round ? ` Rounds ${round + 1}–${lastPlayedRound()} keep their pairings; points, rest awards and standings are recalculated.` : '';
-        if (!confirm(`Save the corrected scores for round ${round}?${later}`)) return;
-        editRoundScores(round, scores);
     }
 
     function updateParticipant(name, ptsWon, ptsLost, outcome, rawWon = ptsWon, rawLost = ptsLost) {
@@ -2282,253 +1650,46 @@
         }
     }
 
-    function renderLeaderboard() {
-        setThirdColumnHeader(format);
-        let displayList = rankStandings(participants, format);
-
-        const best = Rating.streaks(matchHistoryLog, participants.map(p => p.name), isTeamFormat());
-        const at = Rating.places(displayList, format);
-        const tbody = document.getElementById('leaderboard-body');
-        tbody.closest('table').classList.toggle('is-hybrid', format === 'hybrid');
-        tbody.closest('table').classList.toggle('no-rest', isAmericanoFormat());
-        tbody.innerHTML = displayList.map((p, idx) => {
-            const diff = shownDiff(actualPts(p), actualLost(p));
-            const diffSign = diff > 0 ? '+' : '';
-            const boxBadge = format === 'beat-the-box' ? `<span class="badge" style="background:var(--c-box); margin-left:6px;">Box ${p.currentBox || '-'}</span>` : '';
-            
-            const isCrown = isTournamentFinished && at[idx] === 1;
-            const rankBadge = isCrown ? '👑 #1' : `#${at[idx]}`;
-            const rowStyle = isCrown ? 'background: var(--gold-row);' : '';
-
-            return `
-                <tr style="${rowStyle}">
-                    <td><strong>${rankBadge}</strong></td>
-                    <td><strong>${p.name}</strong>${Rating.badges(p.rating, best.get(p.name))}${boxBadge}</td>
-                    <td class="avg-col">${Rating.average(avgActual(p))}</td>
-                    <td class="tot-col">${ptsCell(actualPts(p))}</td>
-                    <td>${Math.round(winRate(p) * 100)}%</td>
-                    ${thirdColumnCell(p, format, matchHistoryLog, hybridState)}
-                    <td style="color:var(--c-loss);">${ptsCell(actualLost(p))}</td>
-                    <td style="font-weight:600; color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'};">${diffSign}${diff}</td>
-                    <td>${p.roundsPlayed}</td>
-                    <td style="color:var(--c-win); font-weight:600;">${p.wins}</td>
-                    <td style="color:var(--c-tie); font-weight:600;">${p.ties}</td>
-                    <td style="color:var(--c-loss); font-weight:600;">${p.losses}</td>
-                    <td style="color:var(--text-muted); font-weight:600;">${p.byeCount}</td>
-                    <td class="mm-col">${ptsCell(p.points)}</td>
-                </tr>
-            `;
-        }).join('');
-    }
-
-    function appendHistoryView() {
-        const histContainer = document.getElementById('history-container');
-        if (!matchHistoryLog || matchHistoryLog.length === 0) {
-            histContainer.innerHTML = '<p style="color:var(--text-muted); text-align:center; font-style:italic;">No matches played yet.</p>';
-        } else {
-            let html = '';
-            const anyLocked = matchHistoryLog.some(r => !canEditRound(r.round));
-            if (!isTournamentFinished && anyLocked) {
-                html += `<p class="edit-note">🔒 ${editLockRound ? `Scores up to round ${editLockRound} are locked because the tournament was saved and resumed more than 15 minutes later.` : 'Some scores are locked.'} Later rounds can still be corrected.</p>`;
-            }
-            [...matchHistoryLog].reverse().forEach(r => {
-                const editable = canEditRound(r.round);
-                const tag = editable ? `<button class="edit-round-btn" onclick="startEditRound(${r.round})">✎ Edit scores</button>` : (isTournamentFinished ? '' : '<span class="edit-lock">🔒 Locked</span>');
-                html += `<div class="history-item${editingRound === r.round ? ' editing' : ''}">
-                    <div class="history-round-title"><span>Round ${r.round} Results${r.flow && !r.complete ? ' · in progress' : ''}${r.type === 'challenge' ? ' · ⚡ Challenge round' : r.type === 'americano' ? ' · Americano mix' : ''}</span>${editingRound === r.round ? '' : tag}</div>`;
-
-                if (editingRound === r.round) {
-                    html += r.matches.map((m, i) => `
-                        <div class="edit-line">
-                            <span class="edit-court">Court ${m.playedOn || m.court}</span>
-                            <span class="edit-team">${m.team1}</span>
-                            <span class="edit-scores">
-                                <input type="number" class="score-input" id="edit-${r.round}-${i}-t1" min="0" max="${maxPoints}" value="${m.score1}" oninput="syncEditScores(${r.round}, ${i}, 1)" aria-label="Court ${m.playedOn || m.court} team 1 score">
-                                <input type="number" class="score-input" id="edit-${r.round}-${i}-t2" min="0" max="${maxPoints}" value="${m.score2}" oninput="syncEditScores(${r.round}, ${i}, 2)" aria-label="Court ${m.playedOn || m.court} team 2 score">
-                            </span>
-                            <span class="edit-team edit-team-right">${m.team2}</span>
-                        </div>`).join('') + `
-                        <div class="edit-actions">
-                            <button class="btn btn-secondary btn-sm" onclick="cancelEditRound()">Cancel</button>
-                            <button class="btn btn-primary btn-sm" onclick="saveEditRound(${r.round})">Save scores</button>
-                        </div></div>`;
-                    return;
-                }
-
-                r.matches.forEach(m => {
-                    html += `<div style="margin-bottom: 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px;">
-                        <div class="history-court-line">
-                            <strong>Court ${m.playedOn || m.court}:</strong>
-                            <span>${m.team1} <strong>(${m.score1})</strong> vs <strong>(${m.score2})</strong> ${m.team2}</span>
-                        </div>
-                        <div class="history-points-breakdown">
-                            Multiplier ${m.mUsed}x: Team 1 = +${fmtPts(m.wScore1)} | Team 2 = +${fmtPts(m.wScore2)}
-                        </div>
-                    </div>`;
-                });
-
-                if (!isAmericanoFormat() && r.byesApplied && r.byesApplied.length > 0) {
-                    html += `<div style="margin-top: 5px; font-size: 13px; color: var(--text-muted)">
-                        <strong>Rests Awarded:</strong> ${r.byesApplied.map(b => b.name + ' (+' + fmtPts(b.pts) + ' via ' + b.calculation + ')').join(', ')}
-                    </div>`;
-                }
-                
-                html += '</div>';
-            });
-            histContainer.innerHTML = html;
-        }
-
-        renderUpcoming();
-    }
-
-    // "Upcoming" tab: matches still to be played.
-    function renderUpcoming() {
-        const list = document.getElementById('upcoming-schedule-list');
-        const intro = document.getElementById('upcoming-intro');
-        if (!list || !intro) return;
-        const isTeam = isTeamFormat();
-        const vs = '<span style="color:var(--text-muted); font-size:12px;">vs</span>';
-        const teams = m => isTeam ? [m.p1, m.p3] : [`${m.p1} & ${m.p2}`, `${m.p3} & ${m.p4}`];
-        const line = (label, m, note = '') => {
-            const [a, b] = teams(m);
-            return `<div class="upc-row"><span class="upc-lbl">${label}</span><span class="upc-match">${a} ${vs} ${b}${note ? `<em class="upc-note">${note}</em>` : ''}</span></div>`;
-        };
-        const box = (title, body, highlight = false, badge = '') => `<div class="history-item"${highlight ? ' style="border:1px solid var(--accent);"' : ''}>
-            <div class="history-round-title" style="display:flex; justify-content:space-between; gap:8px;"><span>${title}</span>${badge ? `<span class="badge" style="background:var(--accent);">${badge}</span>` : ''}</div>${body}</div>`;
-
-        if (isTournamentFinished) {
-            intro.textContent = 'The tournament is finished – no matches left.';
-            list.innerHTML = '';
-            return;
-        }
-
-        if ((format === 'americano' || format === 'team-americano') && fullPrecomputedSchedule && fullPrecomputedSchedule.length) {
-            const future = fullPrecomputedSchedule.filter(r => r.round >= currentRound);
-            intro.textContent = future.length ? `${future.length} round${future.length > 1 ? 's' : ''} left, including the one on court now.` : 'No rounds left.';
-            list.innerHTML = future.map(rnd => {
-                const byes = (rnd.byes || []).map(b => (b ? b.name : '')).filter(Boolean).join(', ');
-                return box(`Round ${rnd.round}`, rnd.matches.map(m => line(`Court ${m.courtNum}`, m, needsLate(m) ? `waits for ${matchIds(m).filter(id => lateIds.includes(id)).map(nameOfId).join(', ')} (late)` : '')).join('') +
-                    (byes ? `<div style="margin-top:4px; font-size:12px; color:var(--text-muted)"><em>Resting: ${byes}</em></div>` : ''),
-                    rnd.round === currentRound, rnd.round === currentRound ? 'On court now' : '');
-            }).join('');
-            return;
-        }
-
-        intro.textContent = 'In this format the next round is drawn from the standings after each round, so only the round on court is known.';
-        list.innerHTML = roundActiveMatches && roundActiveMatches.length
-            ? box(`Round ${currentRound}`, roundActiveMatches.map(m => line(`Court ${m.courtNum}`, m)).join('') +
-                (sittingOutThisRound && sittingOutThisRound.length ? `<div style="margin-top:4px; font-size:12px; color:var(--text-muted)"><em>Resting: ${sittingOutThisRound.map(x => x.name).join(', ')}</em></div>` : ''), true, 'On court now')
-            : '';
-    }
-
-    function finishAndSaveTournament() {
+    // "Save and exit": from now on, scores already saved can be corrected for 15 minutes only.
+    function exitTournament() {
+        if (!tournamentId) return;
         savedAt = new Date().toISOString();
-        editingRound = null;
         autoSaveCurrentTournament();
-        rememberActive(null);
-        document.getElementById('tournament-screen').classList.add('hidden');
-        document.getElementById('setup-screen').classList.remove('hidden');
-        updateArchiveCountBadge();
+        unloadTournament(tournamentId);
     }
 
-    // Drops a deleted tournament from the screen and memory, so nothing can save it again.
+    // Takes a tournament out of memory (it stays saved unless it was deleted).
     function unloadTournament(id) {
         if (!id || id !== tournamentId) return false;
-        const showing = !document.getElementById('tournament-screen').classList.contains('hidden');
+        clearTimeout(draftTimer); draftTimer = null;
         rememberActive(null);
         tournamentId = '';
         participants = [];
         roundActiveMatches = [];
         sittingOutThisRound = [];
         matchHistoryLog = [];
+        draft = {};
         isTournamentFinished = false;
-        document.getElementById('tournament-screen').classList.add('hidden');
-        return showing;
+        announce('closed');
+        return true;
     }
 
     // Called by sync when another device has deleted a tournament.
     window.discardTournament = id => {
-        if (!unloadTournament(id)) return;
-        document.getElementById('setup-screen').classList.remove('hidden');
-        if (window.showToast) window.showToast('This tournament was deleted on another device.');
+        if (unloadTournament(id) && window.showToast) window.showToast('This tournament was deleted on another device.');
     };
 
-    function resetTournament() {
-        if (!tournamentId) return;
-        const rec = getSavedTournaments().find(t => t.id === tournamentId);
-        if (window.CloudSync && !CloudSync.mayDeleteTournament(rec)) { alert(CloudSync.MASTER_ONLY + '\n\nUse "Save & exit" to leave the tournament.'); return; }
-        const everywhere = window.CloudSync && CloudSync.hasKey();
-        if (!confirm(`Delete "${tournamentName}"? All its rounds and scores will be removed${everywhere ? ', also from the online database and player stats' : ''}. This cannot be undone.\n\nTo keep it, press Cancel and use "Save & exit" instead.`)) return;
-        const id = tournamentId;
-        rememberActive(null);
+    // Deletes a tournament from this device and, with master access, from the database.
+    function deleteTournament(id) {
+        if (id === activeTournamentId()) rememberActive(null);
+        clearTimeout(draftTimer); draftTimer = null;
         saveTournamentsToStorage(getSavedTournaments().filter(t => t.id !== id));
         if (window.CloudSync) CloudSync.queueDelete(id);
         unloadTournament(id);
-        document.getElementById('setup-screen').classList.remove('hidden');
-        updateArchiveCountBadge();
+        announce('closed');
     }
 
-    // ---------------- ARCHIVE VAULT & RESUME LOGIC ----------------
-    function openVaultScreen() {
-        document.getElementById('setup-screen').classList.add('hidden');
-        document.getElementById('archive-view-screen').classList.add('hidden');
-        document.getElementById('vault-screen').classList.remove('hidden');
-        renderSavedTournamentsList();
-    }
-
-    function closeVaultScreen() {
-        document.getElementById('vault-screen').classList.add('hidden');
-        document.getElementById('setup-screen').classList.remove('hidden');
-        updateArchiveCountBadge();
-    }
-
-    function renderSavedTournamentsList() {
-        const all = getSavedTournaments();
-        const container = document.getElementById('saved-tournaments-list');
-        const filter = window.archiveFilter || 'all';
-        const list = all.filter(t => filter === 'all' || (filter === 'done' ? t.isFinished : !t.isFinished));
-        const label = document.getElementById('archiveCountLabel');
-        if (label) label.textContent = list.length === all.length ? `${all.length} saved` : `${list.length} of ${all.length}`;
-
-        if (list.length === 0) {
-            container.innerHTML = `<p class="empty-state">${all.length === 0
-                ? 'No tournaments saved yet. Run a tournament and it will automatically be stored here.'
-                : 'No tournaments match this filter.'}</p>`;
-            return;
-        }
-
-        const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-        container.innerHTML = list.map(t => {
-            const roundsPlayed = t.totalRoundsPlayed !== undefined ? t.totalRoundsPlayed : (t.totalRounds || 0);
-            const currentRnd = t.currentRound || (roundsPlayed + 1);
-            const unit = isTeamFormat(t.format) ? "teams" : "players";
-            const count = t.participants ? t.participants.length : (t.players ? t.players.length : 0);
-            const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t.date || '');
-            const day = m ? m[3] : '--', mon = m ? MONTHS[parseInt(m[2], 10) - 1] : '';
-            const isLive = !t.isFinished && !t.recorded && t.id === tournamentId && participants.length > 0;
-            const statusBadge = t.recorded ? `<span class="chip chip-grey">Recorded</span>`
-                : t.isFinished ? `<span class="chip chip-green">Completed</span>`
-                : isLive ? `<span class="chip chip-lime">● Live · Rd ${currentRnd}</span>`
-                : `<span class="badge-status">In progress · Rd ${currentRnd}</span>`;
-            const fmtName = t.format.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-            return `
-                <div class="archive-card${isLive ? ' is-live' : ''}">
-                    <div class="date-block"><b>${day}</b><small>${mon}</small></div>
-                    <div class="archive-info">
-                        <h4>${t.name}</h4>
-                        <div class="archive-meta">${fmtName} · ${t.maxPoints || 16} pts · ${t.date}</div>
-                        <div class="archive-chips">${statusBadge}${(() => { const first = winnerNames(t.participants || [], t.format); const top = first.length && matchesPlayed(rankStandings(t.participants, t.format)[0]) ? first.join(', ') : ''; return top ? `<span class="badge-winner">${t.isFinished ? '🏆 ' : 'Leader: '}${top}</span>` : ''; })()}${t._synced ? '<span class="badge-cloud" title="Saved in the online database">☁ Saved online</span>' : ''}</div>
-                    </div>
-                    <div class="archive-foot"><span>${count} ${unit} · ${t.totalCourts} ${t.totalCourts == 1 ? 'court' : 'courts'}</span><span>${t.recorded ? 'Final table only' : roundsPlayed + (roundsPlayed === 1 ? ' round played' : ' rounds played')}</span></div>
-                    <div class="archive-actions">
-                        ${t.recorded ? '' : `<button class="action-btn btn-resume-sm" onclick="resumeTournamentById('${t.id}', true)">${t.isFinished ? 'Continue playing' : 'Resume'}</button>`}
-                        <button class="action-btn btn-view-sm" onclick="viewTournamentDetails('${t.id}')">View</button>
-                        ${!window.CloudSync || CloudSync.mayDeleteTournament(t) ? `<button class="action-btn btn-delete-sm" onclick="deleteTournamentRecord('${t.id}')">Delete</button>` : ''}
-                    </div>
-                </div>
-            `;
-        }).join('');
-    }
+    /* ---------- opening a saved tournament ---------- */
 
     const ACTIVE_KEY = 'padel_active_id';
     const activeTournamentId = () => { try { return localStorage.getItem(ACTIVE_KEY); } catch (e) { return null; } };
@@ -2558,7 +1719,7 @@
         lateIds = Array.isArray(t.lateIds) ? t.lateIds : [];
         roundSnapshots = Array.isArray(t.roundSnapshots) ? t.roundSnapshots : [];
         editLockRound = t.editLockRound || 0;
-        editingRound = null;
+        draft = t.draft && t.draft.round === currentRound && t.draft.scores && !isTournamentFinished ? { ...t.draft.scores } : {};
         // Tournaments saved before raw scores were tracked: rebuild them as points minus earlier rest awards.
         participants.forEach(p => { p.rawPoints = getRawPoints(p, matchHistoryLog); });
         if (isAmericanoFormat()) participants.forEach(p => {
@@ -2572,60 +1733,43 @@
         }
     }
 
-    // Draw the tournament that is in the engine.
+    // The round on court of the tournament just loaded: as saved, or drawn now.
     function showEngine(t) {
-        launchTournamentScreen();
-
-        if (isTournamentFinished) {
-            renderLeaderboard();
-            displayTournamentFinishedState();
-            switchTab('leaderboard');
-        } else {
-            if (t.roundActiveMatches && t.roundActiveMatches.length > 0) {
-                roundActiveMatches = t.roundActiveMatches;
-                sittingOutThisRound = t.sittingOutThisRound || [];
-                document.getElementById('round-title').innerText = 'Round ' + currentRound;
-                document.getElementById('multiplier-info').innerText = roundInfoText();
-                renderRoundLayout();
-                renderLeaderboard();
-            } else {
-                generateRound();
-            }
-        }
+        if (isTournamentFinished) return announce('loaded');
+        if (t.roundActiveMatches && t.roundActiveMatches.length > 0) {
+            roundActiveMatches = t.roundActiveMatches;
+            sittingOutThisRound = t.sittingOutThisRound || [];
+            announce('loaded');
+        } else generateRound();
     }
 
-    // restore: the page was reloaded while this tournament was on screen (not a Save & exit).
-    function resumeTournamentById(id, reopen = false, restore = false) {
-        const list = getSavedTournaments();
-        const t = list.find(x => x.id === id);
-        if (!t) return;
-
+    // Opens a saved tournament. restore: the page was reloaded while it was open (not a "Save and exit").
+    // Resolves to '' or a sentence saying why it could not be opened.
+    async function openTournament(id, { reopen = false, restore = false } = {}) {
+        let t = getSavedTournaments().find(x => x.id === id);
+        if (!t) return 'This tournament is not on this device.';
+        if (id === tournamentId && participants.length && !reopen) return '';
         // Finished tournaments may be trimmed on this device to save space; fetch the full copy first.
         if (t._slim) {
-            if (!window.CloudSync) return;
-            CloudSync.loadFull(id).then(ok => ok
-                ? resumeTournamentById(id, reopen, restore)
-                : alert("This tournament's full data is in the online database. Connect to the internet to reopen it."));
-            return;
+            if (!window.CloudSync || !await CloudSync.loadFull(id)) return 'This tournament’s full data is in the online database. Connect to the internet to open it.';
+            t = getSavedTournaments().find(x => x.id === id);
         }
-
+        if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; autoSaveCurrentTournament(); }
         opBuffer = [];
         loadEngine(t);
-        // Scores stay editable if the tournament is resumed within 15 minutes of being saved
+        // Scores stay editable if the tournament is opened within 15 minutes of being saved
         // (or of its last change, if it was never explicitly saved); otherwise they are locked.
         const lastSave = Date.parse(t.savedAt || t.updatedAt || 0) || 0;
         const lockOnResume = !restore && !t.isFinished && Date.now() - lastSave > EDIT_WINDOW_MS;
         savedAt = null;
-
+        rememberActive(id);
         showEngine(t);
-
         if (lockOnResume) { lockPlayedRounds(); autoSaveCurrentTournament(); }
-        appendHistoryView();
         if (reopen && isTournamentFinished) reopenTournament();
+        return '';
     }
 
     /* ---------- changes from other devices ---------- */
-    const matchKey = m => [[m.p1, m.p2], [m.p3, m.p4]].map(side => side.filter(Boolean).sort().join('&')).sort().join('|');
     const roundKeys = () => roundActiveMatches.map(matchKey);
     const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     let merging = false;
@@ -2633,7 +1777,7 @@
     // Redo one action on the tournament in the engine. false = it no longer fits.
     function replayOp(op) {
         if (op.t === 'finish') { if (!isTournamentFinished) triggerTournamentFinish(false); return true; }
-        if (op.t === 'reopen') { if (isTournamentFinished) reopenTournament(false); return true; }
+        if (op.t === 'reopen') { if (isTournamentFinished) reopenTournament(); return true; }
         if (op.t === 'edit') {
             const log = matchHistoryLog.find(r => r.round === op.round);
             if (!log || !sameList(log.matches.map(m => m.team1 + '|' + m.team2), op.keys)) return false;
@@ -2641,7 +1785,12 @@
             return editRoundScores(op.round, op.scores);
         }
         if (isTournamentFinished) return false;
-        if (op.t === 'late') { setPlayerLate(op.id, op.late, false); return true; }
+        if (op.t === 'late') { setPlayerLate(op.id, op.late); return true; }
+        if (op.t === 'score') {
+            if (op.round !== currentRound || !roundKeys().includes(op.key)) return op.round < currentRound;   // that round is over
+            if (op.score) draft[op.key] = op.score; else delete draft[op.key];
+            return true;
+        }
         if (op.t === 'round') {
             const keys = roundKeys();
             // Americano courts carry no multiplier, so the same matches on other courts still fit.
@@ -2688,43 +1837,25 @@
     // After merging, put back whatever tournament was loaded before.
     function restoreScreen(id, mergedId, mergedRecord) {
         const t = id === mergedId ? mergedRecord : getSavedTournaments().find(x => x.id === id);
-        const screen = currentScreenId();
         if (t) { loadEngine(t); showEngine(t); }
-        else { tournamentId = ''; participants = []; roundActiveMatches = []; matchHistoryLog = []; lateIds = []; }
-        showOnly(screen);
+        else { tournamentId = ''; participants = []; roundActiveMatches = []; matchHistoryLog = []; lateIds = []; draft = {}; announce('closed'); }
     }
 
-    const SCREEN_IDS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'analysis-screen', 'record-screen', 'live-video-screen'];
-    const currentScreenId = () => SCREEN_IDS.find(x => !document.getElementById(x).classList.contains('hidden')) || 'setup-screen';
-    const showOnly = id => SCREEN_IDS.forEach(x => document.getElementById(x).classList.toggle('hidden', x !== id));
-
-    // The open tournament changed in storage (another device): redraw it, keeping typed scores.
+    // The open tournament changed in storage (another device): take it over.
     function reloadOpenTournament(id) {
-        if (id !== tournamentId || currentScreenId() !== 'tournament-screen') return;
+        if (id !== tournamentId) return;
         const t = getSavedTournaments().find(x => x.id === id);
         if (!t || t._slim) return;
-        const blocks = () => [...document.querySelectorAll('#courts-container .court-block')].map(el => ({
-            key: [...el.querySelectorAll('.team-names')].map(n => n.textContent.trim()).join('|'),
-            inputs: [...el.querySelectorAll('.score-input')]
-        }));
-        const typed = new Map(blocks().filter(b => b.inputs.some(i => i.value !== '')).map(b => [b.key, b.inputs.map(i => i.value)]));
-        const tab = document.querySelector('#tournament-screen .tab-btn.active');
-        const y = window.scrollY, was = isTournamentFinished;
         loadEngine(t);
         showEngine(t);
-        appendHistoryView();
-        if (tab && was === isTournamentFinished) switchTab(tab.id.replace('tab-', ''));
-        blocks().forEach(b => { const v = typed.get(b.key); if (v) b.inputs.forEach((i, n) => { i.value = v[n]; }); });
-        window.scrollTo(0, y);
     }
     window.mergeTournament = mergeTournament;
     window.reloadOpenTournament = reloadOpenTournament;
 
     // Finished tournaments can be reopened: the champion is cleared and play continues with the
     // next round. Finishing again crowns the leader at that point.
-    function reopenTournament(ask = true) {
+    function reopenTournament() {
         if (!isTournamentFinished) return;
-        if (ask !== false && !confirm("Reopen this tournament and keep playing? Scores so far are kept, and the champion is decided again when you finish.")) return;
         isTournamentFinished = false;
         logOp({ t: 'reopen' });
         if (format === 'americano' || format === 'team-americano') playingExtraRounds = true;
@@ -2735,124 +1866,6 @@
             roundActiveMatches = [];
             sittingOutThisRound = [];
         }
-        launchTournamentScreen();
-        if (roundActiveMatches.length > 0) {
-            document.getElementById('round-title').innerText = 'Round ' + currentRound;
-            document.getElementById('multiplier-info').innerText = roundInfoText();
-            renderRoundLayout();
-            renderLeaderboard();
-        } else {
-            generateRound();
-        }
-        appendHistoryView();
+        if (roundActiveMatches.length > 0) announce('round'); else generateRound();
         autoSaveCurrentTournament();
-    }
-
-    function deleteTournamentRecord(id) {
-        const rec = getSavedTournaments().find(t => t.id === id);
-        if (window.CloudSync && !CloudSync.mayDeleteTournament(rec)) { alert(CloudSync.MASTER_ONLY); return; }
-        const everywhere = window.CloudSync && CloudSync.hasKey();
-        const msg = everywhere
-            ? "Permanently delete this tournament? It will also be removed from the online database and its results from player stats."
-            : "Are you sure you want to permanently delete this tournament from your archives?";
-        if (!confirm(msg)) return;
-        let list = getSavedTournaments();
-        list = list.filter(t => t.id !== id);
-        if (id === activeTournamentId()) rememberActive(null);
-        saveTournamentsToStorage(list);
-        if (window.CloudSync) CloudSync.queueDelete(id);
-        unloadTournament(id);
-        renderSavedTournamentsList();
-    }
-
-    function viewTournamentDetails(id) {
-        const list = getSavedTournaments();
-        const t = list.find(x => x.id === id);
-        if (t) setThirdColumnHeader(t.format);
-        if (!t) return;
-
-        currentlyViewingArchiveId = id;
-        document.getElementById('vault-screen').classList.add('hidden');
-        document.getElementById('archive-view-screen').classList.remove('hidden');
-
-        document.getElementById('view-archive-title').innerText = t.name;
-        const roundsPlayed = t.totalRoundsPlayed !== undefined ? t.totalRoundsPlayed : (t.totalRounds || 0);
-        document.getElementById('view-archive-meta').innerText = `${t.date} · ${t.format.toUpperCase().replace(/-/g, ' ')} · ${roundsPlayed} rounds`;
-
-        let displayList = rankStandings(t.participants || t.players || [], t.format);
-
-        const best = Rating.streaks(t.matchHistory, displayList.map(p => p.name), isTeamFormat(t.format));
-        const at = Rating.places(displayList, t.format);
-        document.getElementById('view-archive-leaderboard').closest('table').classList.toggle('is-hybrid', t.format === 'hybrid');
-        document.getElementById('view-archive-leaderboard').closest('table').classList.toggle('no-rest', isAmericanoFormat(t.format));
-        document.getElementById('view-archive-leaderboard').innerHTML = displayList.map((p, idx) => {
-            const diff = shownDiff(actualPts(p), actualLost(p));
-            const diffSign = diff > 0 ? '+' : '';
-            const boxBadge = t.format === 'beat-the-box' ? `<span class="badge" style="background:var(--c-box); margin-left:6px;">Box ${p.currentBox || '-'}</span>` : '';
-            const isWinner = t.isFinished && at[idx] === 1;
-            return `
-                <tr style="${isWinner ? 'background: var(--gold-row);' : ''}">
-                    <td><strong>${isWinner ? '👑 #1' : `#${at[idx]}`}</strong></td>
-                    <td><strong>${p.name}</strong>${Rating.badges(p.rating, best.get(p.name))}${boxBadge}</td>
-                    <td class="avg-col">${Rating.average(avgActual(p))}</td>
-                    <td class="tot-col">${ptsCell(actualPts(p))}</td>
-                    <td>${Math.round(winRate(p) * 100)}%</td>
-                    ${thirdColumnCell(p, t.format, t.matchHistory, t.hybridState)}
-                    <td style="color:var(--c-loss);">${ptsCell(actualLost(p))}</td>
-                    <td style="font-weight:600; color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'};">${diffSign}${diff}</td>
-                    <td>${p.roundsPlayed}</td>
-                    <td style="color:var(--c-win); font-weight:600;">${p.wins || 0}</td>
-                    <td style="color:var(--c-tie); font-weight:600;">${p.ties || 0}</td>
-                    <td style="color:var(--c-loss); font-weight:600;">${p.losses || 0}</td>
-                    <td style="color:var(--text-muted); font-weight:600;">${p.byeCount || 0}</td>
-                    <td class="mm-col">${ptsCell(p.points)}</td>
-                </tr>
-            `;
-        }).join('');
-
-        const histContainer = document.getElementById('view-archive-history');
-        if (!t.matchHistory || t.matchHistory.length === 0) {
-            histContainer.innerHTML = t.historyPurgedAt
-                ? '<p class="helper-text" style="text-align:center;">The match-by-match history was removed after 60 days to keep the database small. Final scores and standings are kept.</p>'
-                : '<p style="color:var(--text-muted); text-align:center;">No match logs recorded.</p>';
-            return;
-        }
-
-        let html = '';
-        [...t.matchHistory].reverse().forEach(r => {
-            html += `<div class="history-item">
-                <div class="history-round-title">Round ${r.round} Results${r.type === 'challenge' ? ' · ⚡ Challenge round' : r.type === 'americano' ? ' · Americano mix' : ''}</div>`;
-            
-            r.matches.forEach(m => {
-                html += `<div style="margin-bottom: 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px;">
-                    <div class="history-court-line">
-                        <strong>Court ${m.playedOn || m.court}:</strong>
-                        <span>${m.team1} <strong>(${m.score1})</strong> vs <strong>(${m.score2})</strong> ${m.team2}</span>
-                    </div>
-                    <div class="history-points-breakdown">
-                        Multiplier ${m.mUsed}x: Team 1 = +${fmtPts(m.wScore1)} | Team 2 = +${fmtPts(m.wScore2)}
-                    </div>
-                </div>`;
-            });
-
-            if (!isAmericanoFormat(t.format) && r.byesApplied && r.byesApplied.length > 0) {
-                html += `<div style="margin-top: 5px; font-size: 13px; color: var(--text-muted)">
-                    <strong>Rests Awarded:</strong> ${r.byesApplied.map(b => b.name + ' (+' + fmtPts(b.pts) + ' via ' + b.calculation + ')').join(', ')}
-                </div>`;
-            }
-            
-            html += '</div>';
-        });
-        histContainer.innerHTML = html;
-    }
-
-    function resumeFromViewModal() {
-        if (!currentlyViewingArchiveId) return;
-        resumeTournamentById(currentlyViewingArchiveId, true);
-    }
-
-    function closeArchiveViewer() {
-        currentlyViewingArchiveId = null;
-        document.getElementById('archive-view-screen').classList.add('hidden');
-        document.getElementById('vault-screen').classList.remove('hidden');
     }

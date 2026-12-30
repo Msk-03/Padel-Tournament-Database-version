@@ -5,49 +5,13 @@
  * /api/tournaments and pulls down tournaments saved from other devices.
  *
  * - Anyone can read the database. Saving to it needs the organiser key
- *   (ADMIN_KEY in Vercel), entered once per device from the sidebar.
+ *   (ADMIN_KEY in Vercel) or an account, entered once per device from the account menu.
  * - A record with `_synced: true` matches the database copy. The app rebuilds
  *   the record on every autosave without that flag, so "not synced" simply
  *   means "has changes to upload".
  * - If the host has no /api (e.g. GitHub Pages) the app behaves exactly as before.
  */
 const STORAGE_KEY = "padel_saved_tournaments_v5";
-
-// Names are shown and saved with every word capitalised: "marzouq al hassan" → "Marzouq Al Hassan",
-// "ali & omar" → "Ali & Omar", "al-noor" → "Al-Noor". The rest of each word is kept as typed.
-/* ---------- tournament standings order ----------
-   Every tournament table (live, archive, champion, titles, backup, shared page) is ordered by:
-   1. average actual points per match (match points at 1.0x – no rest points, no multipliers),
-   2. win % (wins ÷ matches played),
-   3. titles won before this tournament (fixed when it starts),
-   4. actual points difference (actual points won − actual points lost).
-   Beat the Box keeps its box order first. */
-function actualPts(p) { return typeof p.rawPoints === 'number' ? p.rawPoints : (p.points || 0); }
-function actualLost(p) { return typeof p.rawPointsLost === 'number' ? p.rawPointsLost : (p.pointsLost || 0); }
-function matchesPlayed(p) { return p.roundsPlayed || ((p.wins || 0) + (p.ties || 0) + (p.losses || 0)); }
-function avgActual(p) { const n = matchesPlayed(p); return n ? actualPts(p) / n : 0; }
-function winRate(p) { const n = matchesPlayed(p); return n ? (p.wins || 0) / n : 0; }
-function actualDiff(p) { return Math.round((actualPts(p) - actualLost(p)) * 10000) / 10000; }
-function standingsComparator(fmt) {
-    return (a, b) => {
-        if (fmt === 'beat-the-box' && a.currentBox && b.currentBox && a.currentBox !== b.currentBox) return a.currentBox - b.currentBox;
-        const av = avgActual(b) - avgActual(a);
-        if (Math.abs(av) > 1e-9) return av;
-        const wr = winRate(b) - winRate(a);
-        if (Math.abs(wr) > 1e-9) return wr;
-        const ti = (b.titles || 0) - (a.titles || 0);
-        if (ti) return ti;
-        const df = actualDiff(b) - actualDiff(a);
-        if (Math.abs(df) > 1e-9) return df;
-        return ((b.points || 0) - (a.points || 0)) || String(a.name).localeCompare(String(b.name));
-    };
-}
-function rankStandings(list, fmt) { return [...(list || [])].sort(standingsComparator(fmt)); }
-
-function titleCaseName(str) {
-    return String(str == null ? '' : str).trim().replace(/\s+/g, ' ')
-        .replace(/(^|[\s&\-'(/])(\p{Ll})/gu, (m, a, b) => a + b.toLocaleUpperCase());
-}
 
 // If safe.js did not load (for example it was left out of a deploy), still strip markup from saved
 // text, so the saved tournaments stay visible and safe.
@@ -78,7 +42,6 @@ function getSavedTournaments() {
 
 function saveTournamentsToStorage(list) {
     window.CloudSync.writeLocal(list);
-    if (typeof updateArchiveCountBadge === 'function') updateArchiveCountBadge();
 }
 
 window.CloudSync = (() => {
@@ -267,7 +230,7 @@ window.CloudSync = (() => {
             } catch (e) {
                 if (!slimOne(list)) {
                     console.error('Could not save to this device', e);
-                    alert('This device is out of storage space for tournaments. Delete some old tournaments from the archive.');
+                    window.Kit.tell('This device is full', 'There is no room to save this tournament. Delete a few old tournaments, or log in so they are kept online.');
                     return false;
                 }
             }
@@ -275,9 +238,7 @@ window.CloudSync = (() => {
     }
 
     function liveId() {
-        const screen = document.getElementById('tournament-screen');
-        const open = screen && !screen.classList.contains('hidden');
-        return open && typeof tournamentId !== 'undefined' ? tournamentId : null;
+        return typeof tournamentId !== 'undefined' && tournamentId ? tournamentId : null;
     }
 
     const changed = () => window.dispatchEvent(new Event('padel:data-changed'));
@@ -311,7 +272,10 @@ window.CloudSync = (() => {
     async function checkHealth() {
         if (!navigator.onLine) { state.api = 'offline'; return; }
         try {
+            const asked = (getSession() || {}).token;
             const h = await api('/health');
+            // The database did not answer: say so, and leave the login alone.
+            if (h.ok === false) { state.api = 'error'; state.error = h.error || 'Database is not reachable.'; return; }
             state.api = 'up';
             state.writeEnabled = !!h.writeEnabled;
             state.authorized = !!h.authorized;
@@ -320,7 +284,7 @@ window.CloudSync = (() => {
             try { state.role ? localStorage.setItem('padel_key_role', state.role) : localStorage.removeItem('padel_key_role'); } catch (e) {}
             // the account's current details, or a login that has ended (removed, reset or expired)
             const session = getSession();
-            if (session && h.ok) {
+            if (session && session.token === asked) {
                 if (h.account) setSession({ token: session.token, account: h.account });
                 else { setSession(null); state.notice = 'You have been logged out. Log in again.'; }
             }
@@ -415,11 +379,13 @@ window.CloudSync = (() => {
     // Short on-screen message.
     function notify(text) { if (typeof window.showToast === 'function') window.showToast(text); }
 
-    // While a tournament is on screen, fetch changes made on other devices.
+    // While a tournament is open (or followed on the Home, Results and Watch pages), fetch changes made
+    // on other devices.
+    let followed = () => null;
     let refreshing = false;
     async function refreshOpen() {
-        const id = liveId();
-        if (!id || refreshing || running || state.api !== 'up' || !canWrite() || document.visibilityState !== 'visible') return;
+        const id = followed() || liveId();
+        if (!id || refreshing || running || state.api !== 'up' || document.visibilityState !== 'visible') return;
         const local = getSavedTournaments().find(t => t.id === id);
         if (!local || !local._synced) return;
         refreshing = true;
@@ -432,6 +398,7 @@ window.CloudSync = (() => {
             if (!rec || i < 0 || !list[i]._synced) return;
             list[i] = rec; writeLocal(list);
             if (typeof window.reloadOpenTournament === 'function') window.reloadOpenTournament(id);
+            changed();
         } catch (e) {
             /* the next sync reports connection problems */
         } finally {
@@ -522,7 +489,6 @@ window.CloudSync = (() => {
                 dataChanged = (await pullProfiles()) || dataChanged;
                 state.lastSync = Date.now();
                 state.error = '';
-                if (dataChanged && typeof updateArchiveCountBadge === 'function') updateArchiveCountBadge();
             } catch (e) {
                 console.warn('Sync failed:', e);
                 if (e.status === 401) state.authorized = false;
@@ -531,7 +497,6 @@ window.CloudSync = (() => {
             } finally {
                 state.busy = false;
                 running = null;
-                rerenderOpenLists();
                 changed();
                 if (again) { again = false; syncNow(); }
             }
@@ -539,9 +504,10 @@ window.CloudSync = (() => {
         return running;
     }
 
-    function rerenderOpenLists() {
-        const vault = document.getElementById('vault-screen');
-        if (vault && !vault.classList.contains('hidden') && typeof renderSavedTournamentsList === 'function') renderSavedTournamentsList();
+    // A sync that starts now. One already running may still be using the old login or key.
+    async function freshSync() {
+        while (running) await running;
+        await syncNow();
     }
 
     // Called by the engine after every autosave.
@@ -582,7 +548,7 @@ window.CloudSync = (() => {
         try {
             if (key) localStorage.setItem(KEY_STORE, key.trim()); else localStorage.removeItem(KEY_STORE);
         } catch (e) {}
-        await syncNow();
+        await freshSync();
         return state.authorized;
     }
 
@@ -591,7 +557,7 @@ window.CloudSync = (() => {
         const data = await api('/auth', { method: 'POST', body: JSON.stringify({ action: 'login', name, password }) });
         try { localStorage.removeItem(KEY_STORE); } catch (e) {}
         setSession(data);
-        await syncNow();
+        await freshSync();
     }
     async function logout() {
         try { if (getSession()) await api('/auth', { method: 'POST', body: JSON.stringify({ action: 'logout' }) }); } catch (e) {}
@@ -599,13 +565,13 @@ window.CloudSync = (() => {
         state.authorized = false;
         state.role = null;
         try { localStorage.removeItem('padel_key_role'); } catch (e) {}
-        await syncNow();
+        await freshSync();
         changed();
     }
     async function changePassword(password) {
         const data = await api('/auth', { method: 'POST', body: JSON.stringify({ action: 'password', password }) });
         setSession({ token: getSession().token, account: data.account });
-        await syncNow();
+        await freshSync();
     }
 
     function status() {
@@ -618,7 +584,7 @@ window.CloudSync = (() => {
         if (s.busy) return { tone: 'busy', label: 'Syncing…', detail: 'Exchanging tournaments with the database.' };
         if (!s.authorized) {
             return s.writeEnabled
-                ? { tone: 'idle', label: 'View only', detail: (s.notice ? s.notice + ' ' : '') + 'You can see every tournament in the database. Log in (account button) to save to it.' }
+                ? { tone: 'idle', label: 'View only', detail: (s.notice ? s.notice + ' ' : '') + 'You can see every tournament in the database. Log in to save your own.' }
                 : { tone: 'idle', label: 'View only', detail: 'Saving to the database is switched off (no ADMIN_KEY is set on the server).' };
         }
         const who = account();
@@ -638,5 +604,5 @@ window.CloudSync = (() => {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => syncNow());
     else syncNow();
 
-    return { getProfile, setProfile, mayChangeProfile, MASTER_ONLY, mayDeleteTournament, mayChangePhoto, isMaster, getPhoto, setPhoto, writeLocal, queueSave, queueDelete, loadFull, fetchOne, syncNow, setKey, status, hasKey: signedIn, hasStoredKey: () => !!getKey(), canWrite, state, account, login, logout, changePassword, request: api };
+    return { follow: fn => { followed = fn; }, getProfile, setProfile, mayChangeProfile, MASTER_ONLY, mayDeleteTournament, mayChangePhoto, isMaster, getPhoto, setPhoto, writeLocal, queueSave, queueDelete, loadFull, fetchOne, syncNow, setKey, status, hasKey: signedIn, hasStoredKey: () => !!getKey(), canWrite, state, account, login, logout, changePassword, request: api };
 })();

@@ -1,10 +1,12 @@
-/* Players screen: career stats for every player (and fixed team) across all saved
-   tournaments. Built from the tournaments on this device, which cloud.js keeps in
-   step with the online database, so it also works offline. */
+/* Players: everyone's career, from all saved tournaments on this device (cloud.js keeps them in step
+   with the online database, so it also works offline). The ranking, the photo editor, the "edit" dialog
+   and merging two names. One player's page is profile.js. */
 window.Players = (() => {
+    const K = Kit, { icon, esc } = K;
     const $ = id => document.getElementById(id);
+    const root = $('players-screen');
     const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
-    const ui = { span: 'latest', from: '', to: '', kind: 'player', group: 'main', includeUnfinished: false, query: '', sort: 'rank', dir: 1, open: null };
+    const ui = { span: 'latest', from: '', to: '', preset: 'latest', kind: 'player', group: 'main', includeUnfinished: false, query: '', sort: 'rank', dir: 1 };
     // Who is ranked, and which matches count (the same rules as the Analysis page, see analysis.js):
     //   latest      – the main view: from 30 matches, and only the latest 30 count
     //   all         – all time: from 30 matches, every match counts
@@ -19,12 +21,8 @@ window.Players = (() => {
 
     // Exact points for sums and ranking; whole numbers (nearest) on screen, exact value on hover.
     const exact = n => Math.round((Number(n) || 0) * 10000) / 10000;
-    const show = n => { const v = exact(n); return Math.sign(v) * Math.round(Math.abs(v) + 1e-9) || 0; };
-    const cell = n => `<span title="Exact: ${exact(n)}">${show(n)}</span>`;
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const show = K.whole;
     const keyOf = s => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
-    const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
-    const fmtName = f => String(f || '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
     // Same ordering as the in-app leaderboard.
     function ranked(t) {
@@ -84,22 +82,20 @@ window.Players = (() => {
                 played: allPlayed, counted: sum('played'), entered,
                 rating: r.kind === 'player' && ratings.has(r.key) ? ratings.get(r.key).rating : null,
                 streak: Math.max(0, ...events.map(e => Analysis.streaks(e.list.map(m => m.result)).longest)),
-                titles: fin.filter(e => e.rank === 1).length,
-                podiums: fin.filter(e => e.rank <= 3).length,
+                titles: fin.filter(e => e.rank === 1 && e.played).length,
+                podiums: fin.filter(e => e.rank <= 3 && e.played).length,
                 wins, ties, losses,
                 winPct: decided ? (100 * wins) / decided : 0,
                 avg: sum('played') ? exact(sum('won') / sum('played')) : 0,
                 // Actual match points (no rest points, no multipliers).
                 points: sum('won'), lost: sum('lost'), diff: show(sum('won')) - show(sum('lost')),
-                best: fin.length ? Math.min(...fin.map(e => e.rank)) : null
+                best: fin.some(e => e.played) ? Math.min(...fin.filter(e => e.played).map(e => e.rank)) : null
             };
         });
         return { rows, kindsSeen };
     }
 
-    // Sort options (the pills above the cards). 'rank' = official order.
-    const SORTS = [['rank', 'Rank'], ['avg', 'Avg pts'], ['winPct', 'Win %'], ['titles', 'Titles'],
-                   ['diff', 'Diff'], ['played', 'Played']];
+    // Sort by a column. 'rank' is the official order.
     // Official order, 1st to last: best average points, then win %, then titles, then points difference.
     function officialOrder(a, b) {
         return (b.avg - a.avg) || (b.winPct - a.winPct) ||
@@ -108,259 +104,127 @@ window.Players = (() => {
                a.name.localeCompare(b.name);
     }
 
-    // r.rank (rank within the current list, used for the crown) is set before any search filter.
-    function sortRows(rows) {
-        const k = ui.sort, d = ui.dir;
-        // Players without a rank come last, most matches first.
-        const rest = (a, b) => (b.ranked - a.ranked) || (a.ranked ? 0 : b.played - a.played || a.name.localeCompare(b.name));
-        if (k === 'rank') return rows.sort((a, b) => rest(a, b) || d * (a.rank - b.rank));
-        return rows.sort((a, b) => {
-            if (a.ranked !== b.ranked || (!a.ranked && k !== 'name')) return rest(a, b);
-            if (k === 'name') return d * a.name.localeCompare(b.name);
-            return (a[k] !== b[k] ? d * (a[k] - b[k]) : 0) || (a.rank - b.rank);
+
+    /* ---------- the page ---------- */
+    const COLUMNS = [['rank', 'p-avg', 'Points a match'], ['winPct', 'p-win', 'Won'], ['titles', 'p-tit', 'Titles'], ['played', 'p-num', 'Matches']];
+    function sorted(rows) {
+        const d = ui.dir, k = ui.sort;
+        return rows.sort((a, b) => (b.ranked - a.ranked) || (!a.ranked ? b.played - a.played || a.name.localeCompare(b.name) : k === 'rank' ? d * (a.rank - b.rank) : d * (a[k] - b[k]) || a.rank - b.rank));
+    }
+    const link = r => `#/${r.kind === 'team' ? 'pairs' : 'players'}/${encodeURIComponent(r.key)}`;
+    const profileOf = r => (CloudSync.getProfile ? CloudSync.getProfile(r.kind, r.key) : null);
+    const fewText = r => (scope() === 'month' ? `${K.plural(r.entered, 'tournament')} this month, ranked from ${Analysis.MIN_TOURNAMENTS}` : `${K.plural(r.played, 'match', 'matches')}, ranked from ${minMatches()}`);
+
+    function podium(rows) {
+        const top = rows.filter(r => r.ranked).sort((a, b) => a.rank - b.rank).slice(0, 3);
+        if (!top.length) return '';
+        const art = `podium:${top.map(r => r.rank).join(',')}`, { heads } = Art.get(art);
+        return `<div class="pod3">${Art.img(art)}${top.map((r, i) => `<a class="pn xl" href="${link(r)}" style="left:${(heads[i][0] / 6.9).toFixed(2)}%;top:${(heads[i][1] / 4.6).toFixed(2)}%"><b>${esc(K.pair(r.name))}</b><span>${K.average2(r.avg)}</span></a>`).join('')}</div>`;
+    }
+    function row(r) {
+        const prof = profileOf(r), few = !r.ranked;
+        return `<a class="k row p" href="${link(r)}"><b class="rk">${r.ranked ? r.rank : '–'}</b>${K.av(r.name, 40, r.kind)}<span class="p-name">${esc(K.pair(r.name))}${prof && prof.nickname ? ` <span class="few only-wide" style="display:inline;font-weight:400">“${esc(prof.nickname)}”</span>` : ''}<small class="only-phone" style="font-size:15px">${few ? fewText(r) : `${r.winPct.toFixed(0)}% won`}</small></span>
+            ${few ? `<span class="few only-wide" style="display:block">${fewText(r)}${r.titles ? `, ${K.plural(r.titles, 'title')}` : ''}</span>` : `<span class="p-avg" style="color:var(--ink)">${K.average2(r.avg)}</span><span class="p-win">${r.winPct.toFixed(0)}%</span><span class="p-tit">${r.titles}</span><span class="p-num">${r.played}</span><span class="val"><b>${K.average2(r.avg)}</b></span>`}</a>`;
+    }
+    function note(min) {
+        const span = scope(), unit = ui.kind === 'team' ? 'pairs' : 'players';
+        const which = span === 'latest' ? ` Each ${ui.kind === 'team' ? 'pair' : 'player'}’s latest ${Analysis.MAX_MATCHES} matches count; titles and matches are career totals.` : span === 'all' ? ' Every match counts.' : span === 'month' ? ' Only that month counts.' : ` Tournaments ${periodText()} count.`;
+        return `Ranked by average points a match. Only ${unit} with ${span === 'month' ? `${Analysis.MIN_TOURNAMENTS} or more tournaments that month` : `${min} or more matches`} are ranked, so one good night doesn’t win it.${which}`;
+    }
+    function periodText() {
+        return ui.from && ui.to ? `from ${K.day(ui.from)} to ${K.day(ui.to)}` : ui.from ? `from ${K.day(ui.from)}` : ui.to ? `up to ${K.day(ui.to)}` : 'on any date';
+    }
+
+    function render() {
+        if (root.hidden) return;
+        let { rows, kindsSeen } = compute();
+        if (kindsSeen.size === 1 && !kindsSeen.has(ui.kind)) { ui.kind = [...kindsSeen][0]; rows = compute().rows; }
+        const min = minMatches(), all = rows;
+        rows = ui.group === 'main' ? rows.filter(r => r.enough) : rows;
+        rows.filter(r => r.ranked).sort(officialOrder).forEach((r, i) => { r.rank = i + 1; });
+        const q = keyOf(ui.query), hit = r => !q || r.key.includes(q) || keyOf((profileOf(r) || {}).nickname || '').includes(q);
+        const pod = podium(rows), found = sorted(rows.filter(hit));
+        const list = pod && !q && ui.sort === 'rank' && ui.dir > 0 ? found.filter(r => !r.ranked || r.rank > 3) : found;
+        const typing = document.activeElement && document.activeElement.id === 'pl-search' ? document.activeElement.selectionStart : null;
+        const seg = (label, items) => `<div class="seg" role="group" aria-label="${label}">${items.map(([k, v, t]) => `<button type="button" aria-pressed="${ui[k] === v}" data-set="${k}" data-value="${v}">${t}</button>`).join('')}</div>`;
+        const loading = CloudSync.state.api === 'checking' && !all.length;
+        const empty = loading ? 'Loading players…' : !all.length ? (scope() === 'latest' || scope() === 'all' ? '<b>No players yet</b>They appear here after the first finished tournament.' : `<b>Nobody played ${periodText()}</b>Choose a longer period.`)
+            : q ? '<b>No one by that name</b>Check the spelling, or look under Everyone.' : `<b>Nobody has ${need(min)} yet</b>Look under Everyone to see who is close.`;
+        K.draw(root, `<div class="pl-head"><div class="pl-title"><h1 class="h1">Players</h1><div class="sel k s only-phone">${periodSelect('pl-range-m')}</div></div>
+                <div class="pl-tools">${kindsSeen.size > 1 ? seg('Who', [['kind', 'player', 'Players'], ['kind', 'team', 'Pairs']]) : ''}
+                    <label class="field s">${icon('search', 20)}<span class="sr-only">Find a player</span><input type="search" id="pl-search" placeholder="Find a player" value="${esc(ui.query)}" autocomplete="off"></label>
+                    <div class="sel k only-wide">${periodSelect('pl-range')}</div>
+                    ${seg('Which players', [['group', 'main', need(min)], ['group', 'all', 'Everyone']])}</div></div>
+            ${ui.preset === 'custom' ? `<div class="dates"><label class="hrow g8">From <input class="in" type="date" id="pl-from" value="${ui.from}" style="width:auto"></label><label class="hrow g8">To <input class="in" type="date" id="pl-to" value="${ui.to}" style="width:auto"></label><label class="check"><input type="checkbox" id="pl-unfinished"${ui.includeUnfinished ? ' checked' : ''}> Include tournaments still in progress</label></div>` : ''}
+            ${rows.length ? `<div class="pl"><div class="pl-pod">${pod}<p class="hint pl-note">${note(min)}</p></div>
+                <div class="pl-list">${list.length ? `<div class="lh"><span class="p-name">${ui.kind === 'team' ? 'Pair' : 'Player'}</span>${COLUMNS.map(([k, c, t]) => `<button type="button" class="${c}${ui.sort === k ? ' on' : ''}" data-sort="${k}" aria-label="Sort by ${t.toLowerCase()}">${t}${ui.sort === k && !(k === 'rank' && ui.dir > 0) ? (ui.dir > 0 ? ' ↑' : ' ↓') : ''}</button>`).join('')}</div>
+                    <div class="col g14 list">${list.map(row).join('')}</div>` : q ? `<div class="empty">${empty}</div>` : ''}</div></div>`
+                : `<div class="empty" style="margin-top:28px">${empty}</div>`}`);
+        if (typing !== null) { const i = $('pl-search'); i.focus(); i.setSelectionRange(typing, typing); }
+    }
+    const PERIODS = [['latest', `Latest ${Analysis.MAX_MATCHES} matches`], ['all', 'All time'], ['this-month', 'This month'], ['last-month', 'Last month'], ['3m', 'Last 3 months'], ['6m', 'Last 6 months'], ['this-year', 'This year'], ['custom', 'Choose dates']];
+    const periodSelect = id => `<select id="${id}" aria-label="Period">${PERIODS.map(([v, t]) => `<option value="${v}"${v === ui.preset ? ' selected' : ''}>${t}</option>`).join('')}</select>${icon('chevron-down', 20)}`;
+
+    /* ---------- period filter ---------- */
+    const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const nice = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+    function presetRange(v) {
+        const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+        switch (v) {
+            case 'this-month': return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
+            case 'last-month': return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+            case '3m': return [iso(new Date(y, m - 2, 1)), iso(now)];
+            case '6m': return [iso(new Date(y, m - 5, 1)), iso(now)];
+            case 'this-year': return [iso(new Date(y, 0, 1)), iso(new Date(y, 11, 31))];
+            default: return ['', ''];   // latest, all
+        }
+    }
+
+    /* ---------- editing a player: photo, nickname, side, account ---------- */
+    const SIDES = [['', 'Not set'], ['left', 'Left'], ['right', 'Right'], ['both', 'Both']];
+    function edit(kind, name) {
+        const d = $('playerDialog'), key = keyOf(name), prof = CloudSync.getProfile(kind, key) || { nickname: '', side: '' }, photo = CloudSync.getPhoto(kind, key);
+        const mayN = CloudSync.mayChangeProfile(kind, key, 'nickname'), mayS = CloudSync.mayChangeProfile(kind, key, 'side');
+        d.innerHTML = `<h2 class="tt" id="playerDialogTitle">${esc(K.pair(name))}</h2><button type="button" class="round dlg-x" data-close aria-label="Close">${icon('x')}</button>
+            <div class="hrow g16 wrap" style="margin-top:22px">${K.av(name, 96, kind)}<div class="col g12"><button type="button" class="btn sec sm" data-photo="set">${icon('camera', 20)}${photo ? 'Change photo' : 'Add a photo'}</button>${photo ? '<button type="button" class="link" data-photo="remove">Remove photo</button>' : ''}</div></div>
+            <form id="playerForm"><div class="fg"><label class="lb" for="pd-nick">Nickname</label><input class="in" id="pd-nick" maxlength="40" value="${esc(prof.nickname)}" placeholder="For example The Wall" autocomplete="off"${mayN ? '' : ' disabled'}></div>
+            ${kind === 'player' ? `<div class="fg"><span class="lb" id="pd-side">Plays on the</span><div class="seg" role="radiogroup" aria-labelledby="pd-side">${SIDES.map(([v, t]) => `<button type="button" role="radio" aria-checked="${prof.side === v}" aria-pressed="${prof.side === v}" data-side="${v}"${mayS ? '' : ' disabled'}>${t}</button>`).join('')}</div></div>` : ''}
+            ${mayN && mayS ? '' : '<p class="hint">Only the master can change what is already saved.</p>'}
+            <div class="dlg-foot"><button type="submit" class="btn pri">Save</button></div></form>
+            ${kind === 'player' ? `<div data-account-slot="${esc(name)}"></div>` : ''}`;
+        d.dataset.kind = kind; d.dataset.name = name; d.dataset.side = prof.side;
+        if (!d.open) d.showModal();
+        if (kind === 'player' && window.Account) Account.fill();
+    }
+    function initEdit() {
+        const d = $('playerDialog');
+        d.addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            if (b.dataset.photo) return photoAction(d.dataset.kind, d.dataset.name, b.dataset.photo === 'remove');
+            if (b.dataset.side !== undefined) { d.dataset.side = b.dataset.side; d.querySelectorAll('[data-side]').forEach(x => { const on = x === b; x.setAttribute('aria-pressed', on); x.setAttribute('aria-checked', on); }); }
+        });
+        d.addEventListener('submit', e => {
+            if (e.target.id !== 'playerForm') return;
+            e.preventDefault();
+            CloudSync.setProfile(d.dataset.kind, keyOf(d.dataset.name), { nickname: $('pd-nick').value, side: d.dataset.side });
+            d.close();
+            K.toast('Saved.');
+            window.dispatchEvent(new Event('padel:data-changed'));
+        });
+        // A new photo shows at once; what is being typed stays.
+        window.addEventListener('padel:data-changed', () => {
+            if (!d.open) return;
+            const photo = CloudSync.getPhoto(d.dataset.kind, keyOf(d.dataset.name)), has = !!d.querySelector('[data-photo=remove]');
+            const img = d.querySelector('.av img');
+            if (!!photo === has && (!img || img.getAttribute('src') === photo)) return;
+            const typed = $('pd-nick').value, side = d.dataset.side;
+            edit(d.dataset.kind, d.dataset.name);
+            $('pd-nick').value = typed;
+            const b = [...d.querySelectorAll('[data-side]')].find(x => x.dataset.side === side); if (b) b.click();
         });
     }
 
-    // "Federico Bernardeschi" → first line "Federico", bold second line "Bernardeschi".
-    // Teams ("Ali & Omar") split at the "&".
-    function nameLines(name) {
-        const n = String(name).trim();
-        const amp = n.indexOf(' & ');
-        if (amp > 0) return [n.slice(0, amp) + ' &', n.slice(amp + 3)];
-        const sp = n.indexOf(' ');
-        return sp > 0 ? [n.slice(0, sp), n.slice(sp + 1)] : ['', n];
-    }
-    function initials(name) {
-        const parts = String(name).replace(/&/g, ' ').trim().split(/\s+/).filter(Boolean);
-        return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : (parts[0] || '')[1] || '')).toUpperCase();
-    }
-    function hueOf(key) { let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
-    const photoOf = r => (window.CloudSync && CloudSync.getPhoto ? CloudSync.getPhoto(r.kind, r.key) : null);
-    function avatar(r, cls = '') {
-        const ph = photoOf(r);
-        return ph
-            ? `<span class="pl-avatar has-photo ${isCutout(ph) ? 'is-cutout' : 'is-photo'} ${cls}" aria-hidden="true"><img src="${ph}" alt="" loading="lazy"></span>`
-            : `<span class="pl-avatar ${cls}" style="--h:${hueOf(r.key)}" aria-hidden="true">${esc(initials(r.name))}</span>`;
-    }
-    const signed = n => (n > 0 ? '+' : '') + n;
-
-    const profileOf = r => (window.CloudSync && CloudSync.getProfile ? CloudSync.getProfile(r.kind, r.key) : null);
-    const SIDE_LABEL = { left: 'Left side', right: 'Right side', both: 'Both sides' };
-    const SIDE_SHORT = { left: 'L', right: 'R', both: 'L/R' };
-
-    // A database is connected but this device has no accepted key: nothing can be added or changed.
-    const viewOnly = () => !!window.CloudSync && CloudSync.state.api === 'up' && !CloudSync.canWrite();
-
-    let picked = '';   // the player the user chose (goes into the web address)
-    function cardHtml(r, i, selected) {
-        const prof = profileOf(r);
-        const [first, last] = nameLines(r.name);
-        const crown = r.rank === 1 ? '<span class="pl-crown" title="Leader">👑</span>' : '';
-        return `<article class="pl-row pl-card ${selected ? 'open' : ''} ${photoOf(r) ? 'with-photo' : ''}" data-key="${esc(r.key)}" tabindex="0" role="button" aria-expanded="${selected}">
-            ${r.ranked ? Rating.fire(r.streak) : ''}
-            ${avatar(r)}
-            <div class="pl-card-body">
-                <h3 class="pl-name">${crown}${first ? `<span class="pl-first">${esc(first)}</span> ` : ''}<strong>${esc(last)}</strong>${Rating.chip(r.rating)}${prof && prof.side ? `<span class="pl-side" title="${SIDE_LABEL[prof.side]}">${SIDE_SHORT[prof.side]}</span>` : ''}</h3>
-                ${prof && prof.nickname ? `<p class="pl-nick">“${esc(prof.nickname)}”</p>` : ''}
-                ${!r.ranked ? `<p class="pl-few">${fewText(r)}${titlesText(r)}</p>` : `<dl class="pl-mini">
-                    <div><dt>Win %</dt><dd class="pl-win">${r.winPct.toFixed(0)}%</dd></div>
-                    <div><dt>Titles</dt><dd class="pl-titles">${r.titles}</dd></div>
-                    <div><dt>Diff</dt><dd>${signed(r.diff)}</dd></div>
-                    <div><dt>Played</dt><dd>${r.played}</dd></div>
-                    <div><dt>Avg pts</dt><dd class="pl-avg">${Rating.average(r.avg)}</dd></div>
-                </dl>`}
-            </div>
-            <span class="pl-num" ${r.ranked ? `aria-label="Position ${i + 1}">${i + 1}` : 'aria-hidden="true">–'}</span>
-        </article>`;
-    }
-
-    // Why someone has no figures yet.
-    const fewText = r => scope() === 'month'
-        ? `${r.entered === 1 ? '1 tournament' : r.entered + ' tournaments'} this month. Stats need ${Analysis.MIN_TOURNAMENTS}.`
-        : `${r.played === 1 ? '1 match' : r.played + ' matches'} so far. Stats need ${minMatches()}.`;
-    const titlesText = r => (r.titles ? ` 🏆 ${r.titles === 1 ? '1 title' : r.titles + ' titles'}` : '');
-
-    function bar(label, value, pct, tone, note = '') {
-        const w = Math.max(0, Math.min(100, pct));
-        return `<div class="pl-bar"><div class="pl-bar-head"><span>${label}</span><b>${note}${value}</b></div>
-            <div class="pl-track"><i class="tone-${tone}" style="width:${w}%"></i></div></div>`;
-    }
-
-    function detailHtml(r, list) {
-        const prof = profileOf(r);
-        const [first, last] = nameLines(r.name);
-        const fin = r.finals;
-        const bestAvg = Math.max(...list.filter(x => x.ranked).map(x => x.avg), 0.0001);
-        const pointsShare = (r.points + r.lost) > 0 ? (100 * r.points) / (r.points + r.lost) : 0;
-        // Trend: win % in the most recent tournament compared with the figure shown.
-        const last1 = r.events[0], lastDec = last1 ? last1.wins + last1.ties + last1.losses : 0;
-        const lastPct = lastDec ? (100 * last1.wins) / lastDec : null;
-        const trend = lastPct === null || r.events.length < 2 ? '' : lastPct > r.winPct + 0.5
-            ? '<span class="pl-trend up" title="Win rate of the last tournament is higher">▲</span>'
-            : lastPct < r.winPct - 0.5 ? '<span class="pl-trend down" title="Win rate of the last tournament is lower">▼</span>' : '';
-        const group = ui.group === 'main' ? 'Leaderboard' : 'All players';
-        return `<section class="pl-detail" aria-label="${esc(r.name)} details">
-            <div class="pl-hero ${photoOf(r) ? 'with-photo' : ''}">
-                <div class="pl-photo">${avatar(r, photoOf(r) ? 'pl-avatar-lg pl-portrait' : 'pl-avatar-lg')}</div>
-                <div class="pl-hero-text">
-                    <p class="pl-eyebrow">${r.ranked ? `${r.rank === 1 ? '👑 ' : ''}#${r.rank}` : 'Not ranked yet'} · ${group}</p>
-                    <h3 class="pl-hero-name">${esc(first)}<strong>${esc(last)}</strong></h3>
-                    ${Rating.badges(r.rating, r.ranked ? r.streak : 0) ? `<div class="pl-hero-badges">${Rating.badges(r.rating, r.ranked ? r.streak : 0)}</div>` : ''}
-                    ${prof && (prof.nickname || prof.side) ? `<p class="pl-hero-nick">${prof.nickname ? `“${esc(prof.nickname)}”` : ''}${prof.nickname && prof.side ? ' · ' : ''}${prof.side ? SIDE_LABEL[prof.side] : ''}</p>` : ''}
-                    <dl class="pl-hero-stats">
-                        <div><dt>Events</dt><dd>${r.tournaments}</dd></div>
-                        <div><dt>Matches</dt><dd>${r.played}</dd></div>
-                        <div><dt>Titles</dt><dd>${r.titles ? '🏆 ' + r.titles : 0}</dd></div>
-                        <div><dt>Best</dt><dd>${r.best ? ordinal(r.best) : '–'}</dd></div>
-                    </dl>
-                </div>
-                <button class="pl-close" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
-            </div>
-            ${!r.ranked ? `<p class="pl-basis">${fewText(r)}</p>` : `${scope() === 'latest' && r.counted < r.played ? `<p class="pl-basis">Win rate, points, streak and record: latest ${r.counted} of ${r.played} matches. Titles, podiums and best finish: whole career.</p>` : ''}
-            <div class="pl-bars">
-                ${bar('Win rate', r.winPct.toFixed(0) + '%', r.winPct, 'a', trend)}
-                ${bar('Avg points per match', Rating.average(r.avg), (100 * r.avg) / bestAvg, 'b')}
-                ${bar('Points won share', pointsShare.toFixed(0) + '%', pointsShare, 'c')}
-                ${bar('Podium rate', fin ? Math.round((100 * r.podiums) / fin) + '%' : '–', fin ? (100 * r.podiums) / fin : 0, 'd')}
-                ${bar('Title rate', fin ? Math.round((100 * r.titles) / fin) + '%' : '–', fin ? (100 * r.titles) / fin : 0, 'a')}
-            </div>
-            <div class="pl-record">
-                <div><b class="w">${r.wins}</b><small>Won</small></div>
-                <div><b class="t">${r.ties}</b><small>Tied</small></div>
-                <div><b class="l">${r.losses}</b><small>Lost</small></div>
-                <div><b>${cell(r.points)}</b><small>Actual pts</small></div>
-                <div><b>${signed(r.diff)}</b><small>Diff</small></div>
-            </div>`}
-            <div class="pl-account" data-account-slot="${esc(r.name)}" data-kind="${esc(r.kind)}"></div>
-            ${ui.editing === r.key + ':nickname' ? `
-            <form class="pl-details-form" data-details-form="nickname">
-                <label>Nickname<input type="text" name="nickname" maxlength="40" value="${esc(prof ? prof.nickname : '')}" placeholder="e.g. The Wall"></label>
-                <div class="pl-details-actions"><button type="button" class="btn btn-secondary btn-sm" data-details="cancel">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save nickname</button></div>
-            </form>` : ''}
-            ${ui.editing === r.key + ':side' ? `
-            <form class="pl-details-form" data-details-form="side">
-                <fieldset><legend>Playing side</legend>
-                    ${[['', 'Not set'], ['left', 'Left'], ['right', 'Right'], ['both', 'Both']].map(([v, l]) =>
-                        `<label class="pl-side-opt"><input type="radio" name="side" value="${v}" ${(prof ? prof.side : '') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}
-                </fieldset>
-                <div class="pl-details-actions"><button type="button" class="btn btn-secondary btn-sm" data-details="cancel">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save side</button></div>
-            </form>` : ''}
-            <div class="pl-photo-links"${viewOnly() ? ' hidden' : ''}>
-                <button data-photo="set"><svg><use href="#i-camera"/></svg>${photoOf(r) ? 'Change photo' : 'Add photo'}</button>
-                ${photoOf(r) ? '<button data-photo="remove">Remove photo</button>' : ''}
-                ${ui.editing === r.key + ':nickname' ? '' : `<button data-details="nickname"><svg><use href="#i-record"/></svg>${prof && prof.nickname ? 'Edit nickname' : 'Add nickname'}</button>`}
-                ${ui.editing === r.key + ':side' ? '' : `<button data-details="side"><svg><use href="#i-arrow"/></svg>${prof && prof.side ? 'Change playing side' : 'Set playing side'}</button>`}
-            </div>
-        </section>`;
-    }
-
-    const wide = window.matchMedia('(min-width: 1100px)');
-
-    function render() {
-        const screen = $('players-screen');
-        if (!screen || screen.classList.contains('hidden')) return;
-        let { rows, kindsSeen } = compute();
-
-        $('pl-kind').hidden = kindsSeen.size < 2;
-        if (kindsSeen.size === 1 && !kindsSeen.has(ui.kind)) { ui.kind = [...kindsSeen][0]; return render(); }
-        document.querySelectorAll('#pl-kind button').forEach(b => b.classList.toggle('active', b.dataset.kind === ui.kind));
-
-        const min = minMatches(), allRows = rows, span = scope();
-        document.querySelector('#pl-group [data-group=main]').textContent = `Leaderboard · ${need(min)}`;
-        document.querySelectorAll('#pl-group button').forEach(b => b.classList.toggle('active', b.dataset.group === ui.group));
-        const unit = ui.kind === 'team' ? 'team' : 'player';
-        rows = ui.group === 'main' ? allRows.filter(r => r.enough) : allRows;
-        rows.filter(r => r.ranked).sort(officialOrder).forEach((r, i) => { r.rank = i + 1; });
-        const q = keyOf(ui.query);
-        const shown = sortRows(rows.filter(r => !q || r.key.includes(q) || (profileOf(r) && keyOf(profileOf(r).nickname || '').includes(q))));
-        $('pl-title').textContent = ui.group === 'main' ? 'Leaderboard' : 'All players';
-        const master = window.CloudSync && CloudSync.isMaster();
-        $('pl-merge').disabled = !master;
-        $('pl-merge').title = master ? 'Merge two names that are the same person' : 'Needs master access';
-        $('pl-count').textContent = `${rows.length} ${unit}${rows.length === 1 ? '' : 's'}`;
-        $('pl-help').textContent = (ui.group === 'main'
-            ? `${unit === 'team' ? 'Teams' : 'Players'} with ${need(min)}${span === 'month' ? ' in the month' : ''}`
-            : span === 'range' ? 'Everyone, whatever their number of matches' : `Everyone; a rank needs ${need(min)}${span === 'month' ? ' in the month' : ''}`)
-            + ', ranked by average points per match, then win %, then titles.'
-            + (span === 'latest' ? ` Figures use each ${unit}\u2019s latest ${Analysis.MAX_MATCHES} matches; “Played” and titles are career totals. For every match, choose “All time”.` : span === 'all' ? ' Every match counts.' : ' Titles are those won in the period.')
-            + ' Points are actual match points (no rest points or multipliers). Titles count completed tournaments only. Tap a card for details.'
-            + (ui.from || ui.to ? ` Showing tournaments played ${periodText()}.` : '');
-
-        $('pl-sorts').innerHTML = SORTS.map(([k, label]) =>
-            `<button class="pl-sort ${ui.sort === k ? 'on' : ''}" data-sort="${k}">${label}${ui.sort === k && k !== 'rank' ? (ui.dir < 0 ? ' ↓' : ' ↑') : ''}</button>`).join('');
-
-        const list = $('pl-body'), aside = $('pl-aside');
-        if (!shown.length) {
-            const msg = rows.length ? 'No one matches that search.'
-                : (allRows.length && ui.group === 'main') ? `Nobody has ${need(min)}${span === 'month' ? ' in this month' : ' yet'}. See “All players” for everyone.`
-                : (ui.from || ui.to) ? `No tournaments were played ${periodText()}. Pick a wider period.`
-                : (ui.includeUnfinished ? 'No tournaments saved yet. Results appear here as soon as you play.'
-                                        : 'No completed tournaments yet. Finish a tournament, or tick “Include unfinished”.');
-            list.innerHTML = `<p class="pl-empty">${msg}</p>`;
-            aside.innerHTML = ''; aside.hidden = true;
-            return;
-        }
-        // Wide screens: detail panel beside the list, first card selected. Phones: details open under the tapped card.
-        if (wide.matches && !shown.some(r => r.key === ui.open)) ui.open = shown[0].key;
-        const sel = shown.find(r => r.key === ui.open) || null;
-        currentRows = shown;
-        list.innerHTML = shown.map((r, i) => cardHtml(r, i, r === sel) + (!wide.matches && r === sel ? detailHtml(r, rows) : '')).join('');
-        aside.hidden = !wide.matches || !sel;
-        aside.innerHTML = wide.matches && sel ? detailHtml(sel, rows) : '';
-    }
-
-    // Photos are stored small. Two kinds:
-    //  - a cut-out (PNG/WebP with a transparent background, e.g. iPhone "Lift subject"): the empty
-    //    edges are trimmed and it is kept transparent, so it stands on the card like a player photo;
-    //  - an ordinary photo: cropped to 4:5 around the upper part (faces) and saved as a ~30 KB JPEG.
-    const isCutout = data => /^data:image\/(png|webp)/.test(data || '');
-    async function shrinkPhoto(file) {
-        const url = URL.createObjectURL(file);
-        try {
-            const img = new Image();
-            img.src = url;
-            await img.decode();
-            const iw = img.naturalWidth, ih = img.naturalHeight;
-            // Look for transparency (only PNG / WebP / GIF can have it).
-            let box = null;
-            if (/png|webp|gif/i.test(file.type)) {
-                const sc = Math.min(1, 400 / Math.max(iw, ih));
-                const t = document.createElement('canvas');
-                t.width = Math.max(1, Math.round(iw * sc)); t.height = Math.max(1, Math.round(ih * sc));
-                const tx = t.getContext('2d', { willReadFrequently: true });
-                tx.drawImage(img, 0, 0, t.width, t.height);
-                const px = tx.getImageData(0, 0, t.width, t.height).data;
-                let minX = t.width, minY = t.height, maxX = -1, maxY = -1, clear = 0;
-                for (let y = 0; y < t.height; y++) for (let x = 0; x < t.width; x++) {
-                    const a = px[(y * t.width + x) * 4 + 3];
-                    if (a < 20) { clear++; continue; }
-                    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
-                }
-                if (maxX >= 0 && clear > t.width * t.height * 0.05) box = [minX / sc, minY / sc, (maxX - minX + 1) / sc, (maxY - minY + 1) / sc];
-            }
-            const c = document.createElement('canvas');
-            if (box) {
-                for (const maxH of [520, 420, 340]) {
-                    const scale = Math.min(maxH / box[3], 420 / box[2], 1);
-                    c.width = Math.round(box[2] * scale); c.height = Math.round(box[3] * scale);
-                    const cx = c.getContext('2d');
-                    cx.clearRect(0, 0, c.width, c.height);
-                    cx.drawImage(img, box[0], box[1], box[2], box[3], 0, 0, c.width, c.height);
-                    let out = c.toDataURL('image/webp', 0.85);
-                    if (!/^data:image\/webp/.test(out)) out = c.toDataURL('image/png');
-                    if (out.length < 380000) return out;
-                }
-            }
-            const W = 360, H = 450, scale = Math.max(W / iw, H / ih);
-            const sw = W / scale, sh = H / scale;
-            const sx = (iw - sw) / 2, sy = Math.max(0, (ih - sh) * 0.3);
-            c.width = W; c.height = H;
-            c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-            return c.toDataURL('image/jpeg', 0.82);
-        } finally {
-            URL.revokeObjectURL(url);
-        }
-    }
     /* ---------- photo editor: position, zoom, rotate, brightness before saving ---------- */
     const OUT_W = 360, OUT_H = 450;           // saved size (4:5)
     const ed = { img: null, cutout: false, rot: 0, zoom: 1, x: 0, y: 0, bright: 100, base: 1 };
@@ -533,6 +397,12 @@ window.Players = (() => {
             resetEdit(true);
         });
         $('photo-cancel').addEventListener('click', () => { photoTarget = null; closePhotoEditor(); });
+        $('photo-input').addEventListener('change', async e => {
+            const file = e.target.files && e.target.files[0];
+            if (!file || !photoTarget) return;
+            try { await openPhotoEditor(file); }
+            catch (err) { photoTarget = null; K.tell('That picture could not be opened', 'Try a JPEG or PNG photo.'); }
+        });
         $('photoDialog').addEventListener('cancel', () => { photoTarget = null; if (ed.url) URL.revokeObjectURL(ed.url); ed.img = null; });
         // arrow keys nudge the picture (keyboard users)
         cv.addEventListener('keydown', e => {
@@ -542,55 +412,22 @@ window.Players = (() => {
         $('photo-save').addEventListener('click', () => {
             if (!ed.img || !photoTarget) return closePhotoEditor();
             const data = exportEdit();
-            if (!data) { alert('The picture is empty. Move it back into the frame.'); return; }
+            if (!data) { K.toast('The picture is empty. Move it back into the frame.'); return; }
             CloudSync.setPhoto(photoTarget.kind, photoTarget.key, data);
             photoTarget = null;
             closePhotoEditor();
-            render();
+            window.dispatchEvent(new Event('padel:data-changed'));
         });
     }
 
     let photoTarget = null;
-    function photoAction(kind) {
-        const sel = currentRows.find(r => r.key === ui.open);
-        if (!sel) return;
-        if (photoOf(sel) && !CloudSync.mayChangePhoto(sel.kind, sel.key)) { alert(CloudSync.MASTER_ONLY); return; }
-        if (kind === 'remove') {
-            if (confirm(`Remove ${sel.name}'s photo?`)) { CloudSync.setPhoto(sel.kind, sel.key, null); render(); }
-            return;
-        }
-        photoTarget = sel;
-        $('pl-photo-input').value = '';
-        $('pl-photo-input').click();
-    }
-    let currentRows = [];
-
-    /* ---------- period filter ---------- */
-    const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const nice = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
-    function periodText() {
-        if (ui.from && ui.to) return `from ${nice(ui.from)} to ${nice(ui.to)}`;
-        return ui.from ? `from ${nice(ui.from)} onwards` : `up to ${nice(ui.to)}`;
-    }
-    function presetRange(v) {
-        const now = new Date(), y = now.getFullYear(), m = now.getMonth();
-        switch (v) {
-            case 'this-month': return [iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))];
-            case 'last-month': return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
-            case '3m': return [iso(new Date(y, m - 2, 1)), iso(now)];
-            case '6m': return [iso(new Date(y, m - 5, 1)), iso(now)];
-            case 'this-year': return [iso(new Date(y, 0, 1)), iso(new Date(y, 11, 31))];
-            default: return ['', ''];   // latest, all
-        }
-    }
-    function setPeriod(from, to, preset) {
-        if (from && to && from > to) [from, to] = [to, from];
-        ui.from = from; ui.to = to; ui.open = null;
-        ui.span = preset === 'all' ? 'all' : 'latest';
-        $('pl-from').value = from; $('pl-to').value = to;
-        $('pl-range').value = preset || (from || to ? 'custom' : 'latest');
-        $('pl-date-clear').hidden = !(from || to);
-        render();
+    // Pick a picture for a player or pair, then place it.
+    async function photoAction(kind, name, remove) {
+        if (CloudSync.getPhoto(kind, name) && !CloudSync.mayChangePhoto(kind, name)) return K.tell('Only the master can change this', 'The photo is already in the online database.');
+        if (remove) { if (await K.ask({ title: 'Remove the photo?', text: `${K.pair(name)} gets initials again.`, yes: 'Remove', danger: true })) { CloudSync.setPhoto(kind, name, null); window.dispatchEvent(new Event('padel:data-changed')); } return; }
+        photoTarget = { kind, key: keyOf(name) };
+        $('photo-input').value = '';
+        $('photo-input').click();
     }
 
     /* ---------- merge two players (master key) ---------- */
@@ -653,44 +490,47 @@ window.Players = (() => {
     }
 
     function openMerge() {
-        if (!CloudSync.isMaster()) { alert('Merging players needs the master key. Enter it in Online database first.'); return; }
-        const people = allPeople(ui.kind);
-        if (people.length < 2) { alert('There are not enough players to merge.'); return; }
-        const opts = people.map(p => `<option value="${esc(p.key)}">${esc(p.name)} (${p.ids.size} tournament${p.ids.size === 1 ? '' : 's'})</option>`).join('');
-        $('merge-keep').innerHTML = opts;
-        $('merge-from').innerHTML = opts;
-        $('merge-from').selectedIndex = 1;
-        mergePreview();
+        const kinds = ['player', 'team'].filter(k => allPeople(k).length > 1);
+        if (!kinds.length) return K.tell('There is nothing to merge', 'There are not enough names yet.');
+        $('merge-kind-box').hidden = kinds.length < 2;
+        $('merge-kind').value = kinds[0];
+        fillMerge();
         $('mergeDialog').showModal();
     }
+    function fillMerge() {
+        const opts = allPeople($('merge-kind').value).map(p => `<option value="${esc(p.key)}">${esc(K.pair(p.name))} (${K.plural(p.ids.size, 'tournament')})</option>`).join('');
+        $('merge-keep').innerHTML = $('merge-from').innerHTML = opts;
+        $('merge-from').selectedIndex = 1;
+        mergePreview();
+    }
     function mergePreview() {
-        const people = new Map(allPeople(ui.kind).map(p => [p.key, p]));
+        const people = new Map(allPeople($('merge-kind').value).map(p => [p.key, p]));
         const keep = people.get($('merge-keep').value), from = people.get($('merge-from').value);
         const both = keep && from ? [...from.ids].filter(id => keep.ids.has(id)) : [];
         let msg = '', ok = false;
         if (!keep || !from || keep === from) msg = 'Choose two different names.';
         else if (both.length) {
-            const names = getSavedTournaments().filter(t => both.includes(t.id)).map(t => t.name).join(', ');
-            msg = `Can't merge: both names played in the same tournament (${names}), so they must be different people.`;
+            const names = getSavedTournaments().filter(t => both.includes(t.id)).map(t => t.name), some = names.slice(0, 2).join(', ') + (names.length > 2 ? ` and ${names.length - 2} more` : '');
+            msg = `Both names played in the same tournament (${some}), so they must be different people.`;
         } else {
             ok = true;
-            msg = `“${from.name}” (${from.ids.size} tournament${from.ids.size === 1 ? '' : 's'}) will be renamed to “${keep.name}” everywhere, and their stats combined. This can't be undone.`;
+            msg = `“${from.name}” (${K.plural(from.ids.size, 'tournament')}) becomes “${keep.name}” everywhere, and the results are added together. This can’t be undone.`;
         }
         $('merge-preview').textContent = msg;
         $('merge-go').disabled = !ok;
     }
     async function doMerge() {
-        let people = new Map(allPeople(ui.kind).map(p => [p.key, p]));
+        const kind = $('merge-kind').value;
+        let people = new Map(allPeople(kind).map(p => [p.key, p]));
         const keep = people.get($('merge-keep').value), from = people.get($('merge-from').value);
         if (!keep || !from || keep === from || [...from.ids].some(id => keep.ids.has(id))) return;
-        if (!confirm(`Merge “${from.name}” into “${keep.name}”?`)) return;
         // The live tournament is saved first, then reloaded with the new name.
         const liveId = typeof tournamentId !== 'undefined' && participants.length && !isTournamentFinished ? tournamentId : null;
         if (liveId) autoSaveCurrentTournament();
         $('merge-go').disabled = true;
         // Start from the latest copies, so another device's newer save doesn't undo the rename.
         await CloudSync.syncNow();
-        people = new Map(allPeople(ui.kind).map(p => [p.key, p]));
+        people = new Map(allPeople(kind).map(p => [p.key, p]));
         const ids = people.has(from.key) ? people.get(from.key).ids : new Set();
         if (!ids.size || [...ids].some(id => people.has(keep.key) && people.get(keep.key).ids.has(id))) return mergePreview();
         // Tournaments trimmed to save space can't be uploaded, so fetch their full copies first.
@@ -709,125 +549,54 @@ window.Players = (() => {
         list.filter(t => ids.has(t.id)).forEach(t => renameInRecord(t, from.key, keep.name));
         if (!CloudSync.writeLocal(list)) return;   // out of storage: nothing was written
         // Photo and details follow the player if the kept name has none.
-        const ph = CloudSync.getPhoto(ui.kind, from.key);
-        if (ph) { if (!CloudSync.getPhoto(ui.kind, keep.key)) CloudSync.setPhoto(ui.kind, keep.key, ph); CloudSync.setPhoto(ui.kind, from.key, null); }
-        const pr = CloudSync.getProfile(ui.kind, from.key);
-        if (pr) { if (!CloudSync.getProfile(ui.kind, keep.key)) CloudSync.setProfile(ui.kind, keep.key, pr); CloudSync.setProfile(ui.kind, from.key, { nickname: '', side: '' }); }
-        if (liveId && ids.has(liveId)) {
-            const screens = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'analysis-screen', 'record-screen', 'live-video-screen'];
-            resumeTournamentById(liveId);
-            screens.forEach(id => document.getElementById(id).classList.toggle('hidden', id !== 'players-screen'));
-        }
+        const ph = CloudSync.getPhoto(kind, from.key);
+        if (ph) { if (!CloudSync.getPhoto(kind, keep.key)) CloudSync.setPhoto(kind, keep.key, ph); CloudSync.setPhoto(kind, from.key, null); }
+        const pr = CloudSync.getProfile(kind, from.key);
+        if (pr) { if (!CloudSync.getProfile(kind, keep.key)) CloudSync.setProfile(kind, keep.key, pr); CloudSync.setProfile(kind, from.key, { nickname: '', side: '' }); }
+        if (liveId && ids.has(liveId)) reloadOpenTournament(liveId);
         CloudSync.queueSave();
+        const note = kind === 'player' ? await Account.renamed(from.name, keep.name) : '';
         $('mergeDialog').close();
-        ui.open = keep.key;
-        render();
-    }
-
-    function openTournament(id) {
-        $('players-screen').classList.add('hidden');
-        viewTournamentDetails(id);
+        K.toast(`${from.name} is now ${keep.name}.${note}`);
+        window.dispatchEvent(new Event('padel:data-changed'));
     }
 
     function init() {
-        $('pl-kind').addEventListener('click', e => {
-            const b = e.target.closest('button[data-kind]');
-            if (b) { ui.kind = b.dataset.kind; ui.open = null; render(); }
+        root.addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            const d = b.dataset;
+            if (d.set) { ui[d.set] = d.value; if (d.set === 'kind') { ui.sort = 'rank'; ui.dir = 1; } render(); const x = [...root.querySelectorAll('[data-set]')].find(y => y.dataset.set === d.set && y.dataset.value === d.value); if (x) x.focus(); }
+            if (d.sort) { ui.dir = ui.sort === d.sort ? -ui.dir : d.sort === 'rank' ? 1 : -1; ui.sort = d.sort; render(); root.querySelector(`[data-sort="${d.sort}"]`).focus(); }
         });
-        $('pl-group').addEventListener('click', e => {
-            const b = e.target.closest('button[data-group]');
-            if (b) { ui.group = b.dataset.group; ui.open = null; render(); }
-        });
-        $('pl-range').addEventListener('change', e => {
+        root.addEventListener('input', e => { if (e.target.id === 'pl-search') { ui.query = e.target.value; render(); } });
+        root.addEventListener('change', e => {
             const v = e.target.value;
-            if (v === 'custom') { $('pl-from').focus(); return; }
-            const [f, t] = presetRange(v);
-            setPeriod(f, t, v);
+            if (/^pl-range/.test(e.target.id)) {
+                ui.preset = v;
+                if (v !== 'custom') { [ui.from, ui.to] = presetRange(v); ui.includeUnfinished = false; }
+                ui.span = v === 'all' ? 'all' : 'latest';
+                render();
+                const again = $(e.target.id); if (again) again.focus();
+            }
+            if (e.target.id === 'pl-from') { ui.from = v; render(); }
+            if (e.target.id === 'pl-to') { ui.to = v; render(); }
+            if (e.target.id === 'pl-unfinished') { ui.includeUnfinished = e.target.checked; render(); }
         });
-        $('pl-from').addEventListener('change', e => setPeriod(e.target.value, ui.to));
-        $('pl-to').addEventListener('change', e => setPeriod(ui.from, e.target.value));
-        $('pl-date-clear').addEventListener('click', () => setPeriod('', ''));
-        $('pl-merge').addEventListener('click', openMerge);
+        $('merge-kind').addEventListener('change', fillMerge);
         $('merge-keep').addEventListener('change', mergePreview);
         $('merge-from').addEventListener('change', mergePreview);
         $('merge-go').addEventListener('click', doMerge);
-        $('merge-cancel').addEventListener('click', () => $('mergeDialog').close());
-        $('pl-unfinished').addEventListener('change', e => { ui.includeUnfinished = e.target.checked; render(); });
-        $('pl-search').addEventListener('input', e => { ui.query = e.target.value; render(); });
-        $('pl-sorts').addEventListener('click', e => {
-            const b = e.target.closest('button[data-sort]');
-            if (!b) return;
-            const k = b.dataset.sort;
-            ui.dir = ui.sort === k ? -ui.dir : (k === 'name' || k === 'rank' ? 1 : -1);
-            ui.sort = k;
-            render();
-        });
-        const toggle = card => { ui.open = ui.open === card.dataset.key && !wide.matches ? null : card.dataset.key; picked = ui.open || ''; render(); window.dispatchEvent(new Event('padel:player-selected')); };
-        const onClick = e => {
-            const btn = e.target.closest('button[data-open]');
-            if (btn) return openTournament(btn.dataset.open);
-            const ph = e.target.closest('[data-photo]');
-            if (ph) return photoAction(ph.dataset.photo);
-            const dt = e.target.closest('[data-details]');
-            if (dt) {
-                const sel = currentRows.find(r => r.key === ui.open);
-                const field = dt.dataset.details;
-                if ((field === 'nickname' || field === 'side') && sel) {
-                    if (!CloudSync.mayChangeProfile(sel.kind, sel.key, field)) { alert(CloudSync.MASTER_ONLY); return; }
-                    ui.editing = sel.key + ':' + field;
-                } else ui.editing = null;
-                render();
-                return;
-            }
-            if (e.target.closest('[data-close]')) { ui.open = null; picked = ''; if (!wide.matches) render(); window.dispatchEvent(new Event('padel:player-selected')); return; }
-            if (e.target.closest('.pl-detail')) return;
-            const card = e.target.closest('.pl-card');
-            if (card) toggle(card);
-        };
-        const onSubmit = e => {
-            const form = e.target.closest('[data-details-form]');
-            if (!form) return;
-            e.preventDefault();
-            const sel = currentRows.find(r => r.key === ui.open);
-            if (!sel) return;
-            const fd = new FormData(form), cur = profileOf(sel) || { nickname: '', side: '' };
-            const field = form.dataset.detailsForm;
-            CloudSync.setProfile(sel.kind, sel.key, {
-                nickname: field === 'nickname' ? String(fd.get('nickname') || '') : cur.nickname,
-                side: field === 'side' ? String(fd.get('side') || '') : cur.side
-            });
-            ui.editing = null;
-            render();
-        };
-        $('pl-body').addEventListener('submit', onSubmit);
-        $('pl-aside').addEventListener('submit', onSubmit);
-        $('pl-body').addEventListener('click', onClick);
-        $('pl-aside').addEventListener('click', onClick);
-        $('pl-body').addEventListener('keydown', e => {
-            const card = e.target.closest('.pl-card');
-            if (card && e.target === card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(card); }
-        });
-        $('pl-photo-input').addEventListener('change', async e => {
-            const file = e.target.files && e.target.files[0];
-            if (!file || !photoTarget) return;
-            try {
-                await openPhotoEditor(file);
-            } catch (err) {
-                alert('That picture could not be opened. Try a JPEG or PNG photo.');
-                photoTarget = null;
-            }
-        });
         initPhotoEditor();
-        wide.addEventListener('change', render);
-        window.addEventListener('padel:data-changed', render);
+        initEdit();
     }
 
     // Rows for the Excel backup: completed tournaments, ranked like the leaderboard, from the latest
     // matches (span 'latest') or from every match ('all').
-    // Those without enough matches come last, without a rank.
-    function careerRows(kind, span = 'latest') {
+    // Those without enough matches come last, without a rank. A month ("2026-11") is ranked on its own.
+    function careerRows(kind, span = 'latest', month = '') {
         const saved = { kind: ui.kind, span: ui.span, from: ui.from, to: ui.to, includeUnfinished: ui.includeUnfinished };
-        Object.assign(ui, { kind, span, from: '', to: '', includeUnfinished: false });
+        Object.assign(ui, { kind, span, from: month && `${month}-01`, to: month && lastDay(`${month}-01`), includeUnfinished: false });
         try {
             const rows = compute().rows.sort((a, b) => (b.ranked - a.ranked) || (a.ranked ? officialOrder(a, b) : b.played - a.played || a.name.localeCompare(b.name)));
             rows.forEach((r, i) => { r.rank = r.ranked ? i + 1 : null; r.profile = profileOf(r); });
@@ -838,16 +607,5 @@ window.Players = (() => {
     }
 
     init();
-    // Links to one player (#/players/<name>).
-
-    function open(key) {
-        ui.open = picked = key;
-        if (!compute().rows.some(r => r.key === key && r.enough)) ui.group = 'all';
-        render();
-        const card = document.querySelector('.pl-card.open');
-        if (card && !wide.matches) card.scrollIntoView({ block: 'start' });
-    }
-    const selected = () => picked;
-
-    return { render, careerRows, open, selected };
+    return { render, careerRows, edit, openMerge, photo: photoAction };
 })();

@@ -1,9 +1,9 @@
 # Live streaming setup
 
-Two cameras, two Cloudflare "live inputs", one "Watch live" screen in the app.
+Two cameras, two Cloudflare "live inputs", one Watch page in the app.
 
     Court iPhone  --mobile data-->  Cloudflare input 1  --+
-                                                          +--> Watch live page (viewers pick a view)
+                                                          +--> Watch page (viewers pick a camera)
     X3 on head ~Wi-Fi~ phone 2 --mobile data--> input 2 --+
 
 ## 1. Cloudflare (once)
@@ -12,8 +12,8 @@ Two cameras, two Cloudflare "live inputs", one "Watch live" screen in the app.
 3. For each, note the **RTMPS URL**, the **stream key** (secret) and the **playback link** (`https://customer-….cloudflarestream.com/…`).
 
 ## 2. The app (once)
-1. Deploy this version, open `/api/health` to check it, then open **Watch live**.
-2. On a device that has the organiser key, open **Live stream · Settings** (beside Online database; the sliders icon on phones), paste the two **playback links**, tick **Show the stream to everyone** and Save.
+1. Deploy this version, open `/api/health` to check it, then open **Watch**.
+2. Logged in as an organiser, press the account button, open **Stream settings**, paste the two **playback links**, tick **Show the stream to everyone** and Save.
 3. Untick it when the event ends.
 
 Never paste a stream key into the app.
@@ -39,7 +39,7 @@ streaming in a pocket, battery and heat, and whether the club allows a head came
 ## 5. Before every event
 - Test upload speed at the court; aim for at least 10 Mbps per camera.
 - Mobile data: about 2.3 GB per camera per hour at 5 Mbps.
-- Start both streams, then check the Watch live page from another phone.
+- Start both streams, then check the Watch page from another phone.
 
 ## Costs
 Cloudflare charges for minutes watched ($1 per 1,000) and minutes stored ($5 per 1,000 a month).

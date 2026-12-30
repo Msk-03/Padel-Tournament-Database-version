@@ -1,7 +1,8 @@
 // /api/accounts — master only (master key, or the one master account).
 //   GET                                → every account
 //   POST {name, password, role}        → create (password is usually the player's phone number)
-//   PATCH {id, password?, role?}       → reset the password (also unlocks) and/or change the role
+//   PATCH {id, password?, role?, name?}→ reset the password (also unlocks), change the role, or follow a
+//                                        player whose name changed (merged with another name)
 //   DELETE ?id=n                       → remove the account and log it out everywhere
 import { getSql, json, route, requireMaster, accountOf, nameKey, HttpError } from './_lib/db.js';
 import { hashPassword, normalizePassword } from './_lib/auth.js';
@@ -58,6 +59,13 @@ export default {
       const [a] = await sql`SELECT id FROM accounts WHERE id = ${id}`;
       if (!a) throw new HttpError(404, 'That account no longer exists.');
       if (body.role !== undefined) await sql`UPDATE accounts SET role = ${await checkRole(sql, body.role, id)} WHERE id = ${id}`;
+      if (body.name !== undefined) {
+        const name = text(body.name);
+        if (!name) throw new HttpError(400, 'Choose a player.');
+        const [there] = await sql`SELECT id FROM accounts WHERE name_key = ${nameKey(name)} AND id <> ${id}`;
+        if (there) throw new HttpError(409, `${name} already has an account.`);
+        await sql`UPDATE accounts SET name = ${name}, name_key = ${nameKey(name)} WHERE id = ${id}`;
+      }
       if (body.password !== undefined) {
         await sql`UPDATE accounts SET pass_hash = ${await hashPassword(checkPassword(body.password))}, must_change = true, failed = 0, locked_until = NULL WHERE id = ${id}`;
         await sql`DELETE FROM sessions WHERE account_id = ${id}`;

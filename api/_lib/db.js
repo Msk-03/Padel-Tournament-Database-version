@@ -83,11 +83,14 @@ async function identify(request) {
     const [{ n }] = await sql`SELECT count(*)::int AS n FROM accounts`;
     info.accounts = n > 0;
   } catch (err) {
-    console.error(err);   // database unreachable: health still answers; nothing can be saved anyway
+    console.error(err);   // database unreachable: health says so, and nothing can be saved
     info.accounts = true;
+    info.failed = true;
   }
   who.set(request, info);
 }
+// The database could not be asked who this is: the login may well be fine.
+export const identityUnknown = request => Boolean((who.get(request) || {}).failed);
 export const accountOf = request => (who.get(request) || {}).account || null;
 
 // 'master' | 'organiser' | null. A login counts once its first password has been replaced.
@@ -112,6 +115,7 @@ export function isAuthorized(request) { return roleOf(request) !== null; }
 export function requireAuth(request) {
   if (!writeEnabled()) throw new HttpError(503, 'Saving is turned off: set ADMIN_KEY in your Vercel project.');
   const role = roleOf(request);
+  if (!role && identityUnknown(request)) throw new HttpError(503, 'Database is not reachable.');
   if (!role) throw new HttpError(401, 'Log in to make changes.');
   return role;
 }

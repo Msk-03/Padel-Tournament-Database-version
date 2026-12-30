@@ -1,225 +1,173 @@
-/* Record a past tournament: enter the details and the final table of a tournament that was
-   played before the app was used (or on paper). It is saved like any other tournament, so it
-   appears in the archive, syncs to the online database (on devices where an organiser is logged in)
-   and counts in Player stats. There is no match-by-match history for these. */
+/* Add a past result: the details and the final table of a tournament that was played without the app.
+   It is saved like any other tournament, so it shows under Tournaments, goes to the online database
+   (on devices where an organiser is logged in) and counts for the players. There are no matches for it. */
 window.Recorder = (() => {
+    const K = Kit, { icon, esc } = K;
     const $ = id => document.getElementById(id);
-    const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const root = $('record-screen');
     const num = v => { const n = parseFloat(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
     const whole = v => Math.floor(num(v));
-    const show = n => Math.round(Math.round((Number(n) || 0) * 10000) / 10000);
-    let rows = [];   // { name, won, lost, w, t, l, lostManual }
+    const POINTS = [8, 16, 20, 24, 32];
+    let rows = [], touched = false;   // rows: { name, won, lost, w, t, l, lostManual }; touched: the name was typed
     const maxPts = () => parseInt($('rec-points').value) || 16;
+    const isTeam = () => K.isTeam($('rec-format').value);
+    const unit = () => (isTeam() ? 'pair' : 'player');
 
     // Points lost are worked out from points won: every match is played to the max points, so
-    // lost = matches played (W + T + L) × max points − points won. Typing a value in "Pts lost"
-    // yourself switches this off for that row (e.g. for matches that stopped early).
+    // lost = matches played (won + tied + lost) × max points − points won. Typing a value in
+    // "Points lost" yourself switches this off for that row (e.g. for matches that stopped early).
     function autoLost(r) {
         if (r.lostManual) return;
         const played = whole(r.w) + whole(r.t) + whole(r.l);
-        r.lost = r.won === '' || !played ? '' : String(show(Math.max(0, played * maxPts() - num(r.won))));
+        r.lost = r.won === '' || !played ? '' : String(K.whole(Math.max(0, played * maxPts() - num(r.won))));
     }
-    const diffOf = r => (r.won === '' || r.lost === '') ? '–' : (d => (d > 0 ? '+' : '') + d)(show(num(r.won) - num(r.lost)));
-
-    const isTeam = () => TEAM_FORMATS.includes($('rec-format').value);
-    // The device's own date: the UTC date is still yesterday just after midnight in Riyadh.
-    const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const diffOf = r => (r.won === '' || r.lost === '' ? '–' : K.signed(K.whole(num(r.won) - num(r.lost))));
 
     function countRange() {
-        const courts = parseInt($('rec-courts').value) || 1;
-        const fmt = $('rec-format').value;
-        const min = isTeam() ? courts * 2 : courts * 4;
-        const max = fmt === 'hybrid' ? courts * 5 : (isTeam() ? 16 : 32);
-        return [min, max];
+        const courts = parseInt($('rec-courts').value) || 1, per = isTeam() ? 2 : 4;
+        return [courts * per, $('rec-format').value === 'hybrid' ? courts * 4 + 3 : isTeam() ? 16 : 32];
     }
-
     function fillCount(keep) {
         const [min, max] = countRange();
-        let val = keep ? parseInt($('rec-count').value) : rows.length || min;
-        if (!val || val < min) val = min;
-        if (val > max) val = max;
-        const unit = isTeam() ? 'Teams' : 'Players';
-        $('rec-count').innerHTML = Array.from({ length: max - min + 1 }, (_, i) => min + i)
-            .map(n => `<option value="${n}" ${n === val ? 'selected' : ''}>${n} ${unit}</option>`).join('');
-        $('rec-count-label').textContent = 'Number of ' + unit;
-        resize(val);
+        let n = keep ? parseInt($('rec-count').value) : rows.length || Math.max(min, isTeam() ? 4 : 8);
+        n = Math.max(min, Math.min(max, n || min));
+        $('rec-count').innerHTML = Array.from({ length: max - min + 1 }, (_, i) => min + i).map(x => `<option value="${x}"${x === n ? ' selected' : ''}>${K.plural(x, unit())}</option>`).join('');
+        $('rec-count-label').textContent = isTeam() ? 'Pairs' : 'Players';
+        resize(n);
     }
-
     function resize(n) {
         while (rows.length < n) rows.push({ name: '', won: '', lost: '', w: '', t: '', l: '', lostManual: false });
         rows.length = n;
-        renderTable();
+        table();
     }
-
-    function renderTable() {
-        const team = isTeam();
-        $('rec-name-head').textContent = team ? 'Team (e.g. Ali & Omar)' : 'Player';
-        $('rec-body').innerHTML = rows.map((r, i) => `
-            <tr data-i="${i}">
-                <td class="rec-n">${i + 1}</td>
-                <td><input type="text" class="rec-in rec-name" data-f="name" value="${esc(r.name)}" placeholder="${team ? 'Team ' : 'Player '}${i + 1}" aria-label="Name ${i + 1}"></td>
-                <td><input class="rec-in rec-sm" data-f="w" type="number" min="0" step="1" inputmode="numeric" value="${esc(r.w)}" aria-label="Wins ${i + 1}"></td>
-                <td><input class="rec-in rec-sm" data-f="t" type="number" min="0" step="1" inputmode="numeric" value="${esc(r.t)}" aria-label="Ties ${i + 1}"></td>
-                <td><input class="rec-in rec-sm" data-f="l" type="number" min="0" step="1" inputmode="numeric" value="${esc(r.l)}" aria-label="Losses ${i + 1}"></td>
-                <td><input class="rec-in" data-f="won" type="number" min="0" step="any" inputmode="decimal" value="${esc(r.won)}" aria-label="Points won ${i + 1}"></td>
-                <td><input class="rec-in ${r.lostManual ? '' : 'rec-auto'}" data-f="lost" type="number" min="0" step="any" inputmode="decimal" value="${esc(r.lost)}" aria-label="Points lost ${i + 1}" title="Worked out from points won and matches played. Type to override."></td>
-                <td class="rec-diff">${diffOf(r)}</td>
-            </tr>`).join('');
+    function table() {
+        const team = isTeam(), box = (r, i, f, label, extra = '') => `<td data-l="${label.replace('Matches ', '').replace(/^./, c => c.toUpperCase())}"><input class="in${f === 'lost' && !r.lostManual ? ' rec-auto' : ''}" data-f="${f}" type="number" min="0" step="${f === 'won' || f === 'lost' ? 'any' : 1}" inputmode="${f === 'won' || f === 'lost' ? 'decimal' : 'numeric'}" value="${esc(r[f])}" aria-label="${label}, row ${i + 1}"${extra}></td>`;
+        $('rec-table').innerHTML = `<thead><tr><th><span class="sr-only">Row</span></th><th>${team ? 'Pair' : 'Player'}</th><th>Won</th><th>Tied</th><th>Lost</th><th>Points won</th><th>Points lost</th><th>Difference</th></tr></thead><tbody id="rec-body">${rows.map((r, i) => `
+            <tr data-i="${i}"><td class="rec-n">${i + 1}</td><td><input type="text" class="in rec-name" data-f="name" value="${esc(r.name)}" placeholder="${team ? 'Ali & Omar' : 'Name'}" autocomplete="off" role="combobox" aria-expanded="false" aria-label="Name, row ${i + 1}"></td>
+            ${box(r, i, 'w', 'Matches won')}${box(r, i, 't', 'Matches tied')}${box(r, i, 'l', 'Matches lost')}${box(r, i, 'won', 'Points won')}${box(r, i, 'lost', 'Points lost', ' title="Worked out from the matches and the points won. Type to change it."')}<td class="rec-diff">${diffOf(r)}</td></tr>`).join('')}</tbody>`;
         preview();
     }
 
-    // Same ordering as every tournament table: average points per match, win %, difference.
-    function standings(earlier) {
-        earlier = earlier || Rating.titles(getSavedTournaments(), isTeam(), $('rec-date').value || undefined);
-        return rows
-            .map(r => ({ titles: earlier.get(Rating.key(r.name)) || 0, name: titleCaseName(r.name), points: num(r.won), pointsLost: num(r.lost), wins: whole(r.w), ties: whole(r.t), losses: whole(r.l), roundsPlayed: whole(r.w) + whole(r.t) + whole(r.l) }))
-            .filter(r => r.name)
-            .sort(standingsComparator('recorded'));
+    // The same order as every tournament table: average points a match, won, titles, difference.
+    function standings(earlier = Rating.titles(getSavedTournaments(), isTeam(), $('rec-date').value || undefined)) {
+        return rows.map(r => ({ titles: earlier.get(Rating.key(r.name)) || 0, name: titleCaseName(r.name), points: num(r.won), pointsLost: num(r.lost), rawPoints: num(r.won), rawPointsLost: num(r.lost), wins: whole(r.w), ties: whole(r.t), losses: whole(r.l), roundsPlayed: whole(r.w) + whole(r.t) + whole(r.l) }))
+            .filter(r => r.name).sort(standingsComparator('recorded'));
     }
-
     // Everything that would make the table impossible, as sentences.
     function checks() {
-        const problems = [], names = rows.map(r => titleCaseName(r.name).toLowerCase()).filter(Boolean);
-        const dup = names.find((n, i) => names.indexOf(n) !== i);
-        if (dup) problems.push(`Two entries are called “${titleCaseName(dup)}”. Every name must be different.`);
-        const date = $('rec-date').value;
-        if (date && date > today()) problems.push('The date is in the future. This page is for tournaments already played.');
-        // Table points are match points (court multipliers only affect pairing), and the two sides of
-        // a match share the max points. So in every format: won + lost <= matches x max points.
+        const problems = [], names = rows.map(r => titleCaseName(r.name).toLowerCase()).filter(Boolean), dup = names.find((n, i) => names.indexOf(n) !== i), date = $('rec-date').value;
+        if (dup) problems.push(`Two rows are called “${titleCaseName(dup)}”. Every name must be different.`);
+        if (date && date > K.today()) problems.push('The date is in the future. This page is for tournaments already played.');
+        // The two sides of a match share the max points, so won + lost is at most matches × max points.
         rows.forEach((r, i) => {
-            const who = titleCaseName(r.name) || `Row ${i + 1}`;
-            const played = whole(r.w) + whole(r.t) + whole(r.l);
-            const limit = played * maxPts();
-            const count = `${played} ${played === 1 ? 'match' : 'matches'}`;
+            const who = titleCaseName(r.name) || `Row ${i + 1}`, played = whole(r.w) + whole(r.t) + whole(r.l), limit = played * maxPts(), count = K.plural(played, 'match', 'matches');
             if (played > 200) problems.push(`${who}: ${count} in one tournament is not possible.`);
-            else if (r.won !== '' && num(r.won) > limit) problems.push(`${who}: ${count} of ${maxPts()} points allow at most ${limit} points won.`);
-            else if (r.lost !== '' && num(r.lost) > limit) problems.push(`${who}: ${count} of ${maxPts()} points allow at most ${limit} points lost.`);
-            else if (num(r.won) + num(r.lost) > limit) problems.push(`${who}: points won and lost add up to more than ${limit} (${count} of ${maxPts()} points).`);
+            else if (r.won !== '' && num(r.won) > limit) problems.push(`${who}: ${count} to ${maxPts()} points give at most ${limit} points won.`);
+            else if (r.lost !== '' && num(r.lost) > limit) problems.push(`${who}: ${count} to ${maxPts()} points give at most ${limit} points lost.`);
+            else if (num(r.won) + num(r.lost) > limit) problems.push(`${who}: points won and lost add up to more than ${limit} (${count} to ${maxPts()} points).`);
         });
         return problems;
     }
-    const problemList = problems => problems.length ? `<div class="field-error" role="alert">${problems.map(p => `<div>${esc(p)}</div>`).join('')}</div>` : '';
-
+    const problemList = p => (p.length ? `<div class="field-error" role="alert">${p.map(x => `<div>${esc(x)}</div>`).join('')}</div>` : '');
     function preview() {
-        const list = standings();
-        if (!list.length) { $('rec-preview').innerHTML = '<p class="helper-text">The standings appear here as you fill in the table.</p>'; return; }
-        const problems = checks();
-        $('rec-preview').innerHTML = problemList(problems) + (problems.length ? '' : `
-            <p class="rec-winner">🏆 Winner: <strong>${esc(list[0].name)}</strong></p>
-            <ol class="rec-standings">${list.map(p => `<li><span>${esc(p.name)}</span><span>${Rating.average(avgActual(p))} avg · ${show(p.points)} pts · ${p.wins}W ${p.ties}T ${p.losses}L</span></li>`).join('')}</ol>`);
+        const list = standings(), problems = checks(), played = list.some(p => p.roundsPlayed);
+        if (problems.length) { $('rec-preview').innerHTML = problemList(problems); return; }
+        if (!played) { $('rec-preview').innerHTML = '<p class="hint">The standings appear here as you fill in the table.</p>'; return; }
+        const at = Rating.places(list, 'recorded'), won = Rating.winners(list, 'recorded').map(p => K.pair(p.name)), kind = isTeam() ? 'team' : 'player';
+        $('rec-preview').innerHTML = `<h3>${esc(K.list(won))} ${won.length > 1 ? 'share first place' : 'wins'}</h3><div class="col">${list.map((p, i) => `<div class="sr"><b class="rk">${p.roundsPlayed ? at[i] : '–'}</b>${K.av(p.name, 34, kind)}<b class="grow">${esc(K.pair(p.name))}</b><span class="n">${p.roundsPlayed ? K.average2(avgActual(p)) : '–'}</span></div>`).join('')}</div>`;
     }
 
     function save() {
-        const name = cleanText($('rec-name').value).trim();
-        const date = $('rec-date').value;
-        const format = $('rec-format').value;
-        const problems = [];
+        const name = cleanText($('rec-name').value).trim(), date = $('rec-date').value, format = $('rec-format').value, problems = [];
         if (!name) problems.push('Give the tournament a name.');
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) problems.push('Choose the date it was played.');
-        rows.forEach(r => { r.name = titleCaseName(cleanText(r.name)); });
-        const names = rows.map(r => r.name);
-        if (names.some(n => !n)) problems.push(`Fill in every ${isTeam() ? 'team' : 'player'} name (or lower the number).`);
+        rows.forEach(r => { r.name = titleCaseName(r.name); });
+        if (rows.some(r => !r.name)) problems.push(`Fill in every ${unit()} name, or lower the number of ${unit()}s.`);
+        if (rows.some(r => whole(r.w) + whole(r.t) + whole(r.l) === 0)) problems.push(`Fill in won, tied and lost for every ${unit()}: at least one match each.`);
+        if (rows.some(r => r.won === '')) problems.push(`Fill in the points won for every ${unit()} (0 if none).`);
         problems.push(...checks());
-        if (rows.some(r => r.won === '' || r.lost === '')) problems.push('Enter wins/ties/losses and points won for everyone (0 is fine), so points lost can be worked out.');
-        if (problems.length) { $('rec-preview').innerHTML = problemList(problems); $('rec-preview').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+        const same = getSavedTournaments().find(t => t.recorded && t.date === date && t.format === format && String(t.name).trim().toLowerCase() === name.toLowerCase());
+        if (same) problems.push(`“${name}” on ${K.day(date)} has already been added.`);
+        $('rec-error').innerHTML = problemList([...new Set(problems)]);
+        if (problems.length) { $('rec-error').scrollIntoView({ block: 'center' }); return; }
 
-        const earlier = Rating.titles(getSavedTournaments(), isTeam(), date);
-        const list = standings(earlier);
+        // Titles won before this tournament, for its tie-break.
+        const earlier = Rating.titles(getSavedTournaments(), isTeam(), date), list = standings(earlier);
         const participants = rows.map((r, i) => {
             const w = whole(r.w), t = whole(r.t), l = whole(r.l);
-            return {
-                id: i, name: r.name, titles: earlier.get(Rating.key(r.name)) || 0,
-                points: num(r.won), pointsLost: num(r.lost),
-                // No match history for recorded tournaments: the entered points are treated as 1.0x.
-                rawPoints: num(r.won), rawPointsLost: num(r.lost),
-                roundsPlayed: w + t + l, wins: w, ties: t, losses: l,
-                byeCount: 0, lastByeRound: -999, currentBox: 0
-            };
+            return { id: i, name: r.name, titles: earlier.get(Rating.key(r.name)) || 0, points: num(r.won), pointsLost: num(r.lost), rawPoints: num(r.won), rawPointsLost: num(r.lost), roundsPlayed: w + t + l, wins: w, ties: t, losses: l, byeCount: 0, lastByeRound: -999, currentBox: 0 };
         });
         const rounds = Math.max(0, ...participants.map(p => p.roundsPlayed));
         const record = {
-            id: 'tourney_' + Date.now(),
-            name, date, format,
-            maxPoints: parseInt($('rec-points').value) || 16,
-            totalCourts: parseInt($('rec-courts').value) || 1,
-            currentRound: rounds + 1,
-            totalRoundsPlayed: rounds,
-            winner: Rating.winners(list, 'recorded').map(p => p.name).join(', ') || '-',
-            isFinished: true,
-            recorded: true,
-            participants,
-            matchHistory: [],
-            updatedAt: new Date().toISOString()
+            id: 'tourney_' + Date.now(), name, date, format, maxPoints: maxPts(), totalCourts: parseInt($('rec-courts').value) || 1,
+            currentRound: rounds + 1, totalRoundsPlayed: rounds, winner: Rating.winners(list, 'recorded').map(p => p.name).join(', ') || '-',
+            isFinished: true, recorded: true, participants, matchHistory: [], updatedAt: new Date().toISOString()
         };
-
         const saved = getSavedTournaments();
         saved.unshift(record);
         saveTournamentsToStorage(saved);
-        if (window.CloudSync) CloudSync.queueSave();
-
-        const where = window.CloudSync && CloudSync.canWrite() ? 'It is being saved to the online database.' : 'It is saved on this device (log in to save it to the online database).';
-        alert(`"${name}" was added to the archive and Player stats. ${where}`);
-        reset();
-        const vaultBtn = document.querySelector('.nav-item[data-nav=vault]');
-        if (vaultBtn) vaultBtn.click();
+        CloudSync.queueSave();
+        rows = []; touched = false; root.innerHTML = '';
+        App.go(`#/results/${encodeURIComponent(record.id)}`, true);
+        K.toast(CloudSync.canWrite() ? 'Added. It counts for the players now.' : 'Added on this device. Log in to save it for everyone.');
     }
+    const defaultName = () => { if (!touched) { const d = $('rec-date').value, p = K.parts(d); $('rec-name').value = p ? `${K.format($('rec-format').value).short}, ${p.d} ${K.MONTHS[p.m - 1]}` : ''; } };
 
-    function reset() {
-        rows = [];
-        $('rec-name').value = '';
-        $('rec-date').value = '';
+    function draw() {
+        const option = f => `<option value="${f}">${K.format(f).name}</option>`, all = Object.keys(K.FORMATS);
+        root.innerHTML = `<a class="back only-wide" href="#/tournaments">${icon('chevron-left', 20, 2.6)}<span>Tournaments</span></a><h1 class="h1 long" style="margin:0">Add a past result</h1><p class="lead">For a tournament you played without the app. Copy the final table and it counts for every player.</p>
+            <div class="form"><h3>The tournament</h3><div class="grid2">
+                <div><label class="lb" for="rec-date">Date</label><input class="in" type="date" id="rec-date" max="${K.today()}"></div>
+                <div><label class="lb" for="rec-format">Format</label><select class="in" id="rec-format"><optgroup label="New partner every round">${all.filter(f => !K.isTeam(f)).map(option).join('')}</optgroup><optgroup label="Same partner all night">${all.filter(K.isTeam).map(option).join('')}</optgroup></select></div>
+                <div><label class="lb" for="rec-name">Name</label><input class="in" type="text" id="rec-name" maxlength="80" autocomplete="off"></div>
+                <div><label class="lb" for="rec-points">Points in each match</label><select class="in" id="rec-points">${POINTS.map(p => `<option${p === 16 ? ' selected' : ''}>${p}</option>`).join('')}</select></div>
+                <div><label class="lb" for="rec-courts">Courts</label><select class="in" id="rec-courts">${Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}">${K.plural(i + 1, 'court')}</option>`).join('')}</select></div>
+                <div><label class="lb" for="rec-count" id="rec-count-label">Players</label><select class="in" id="rec-count"></select></div></div>
+            <h3>The final table</h3><p class="hint" style="margin-bottom:10px">Points lost fills in by itself. Type over it if a match stopped early.</p><div class="rec"><table id="rec-table"></table></div>
+            <div id="rec-preview" style="margin-top:14px;max-width:520px"></div><div id="rec-error"></div>
+            <div class="hrow g14" style="margin-top:28px"><button type="button" class="btn pri lg" id="rec-save">Add the result</button></div></div>`;
+        $('rec-format').value = 'americano';
         fillCount(false);
     }
 
-    function defaultName() {
-        if ($('rec-name').dataset.touched) return;
-        const fmt = $('rec-format');
-        const label = fmt.options[fmt.selectedIndex].text.split(' (')[0];
-        const d = $('rec-date').value;
-        $('rec-name').value = d ? `${label} - ${d}` : '';
-    }
+    root.addEventListener('change', e => {
+        const id = e.target.id;
+        if (id === 'rec-format') { fillCount(true); defaultName(); }
+        if (id === 'rec-courts') fillCount(true);
+        if (id === 'rec-count') resize(parseInt(e.target.value));
+        if (id === 'rec-date') { defaultName(); preview(); }
+        if (id === 'rec-points') { rows.forEach(autoLost); table(); }
+    });
+    root.addEventListener('input', e => {
+        $('rec-error').innerHTML = '';
+        if (e.target.id === 'rec-name') { touched = e.target.value.trim() !== ''; return; }
+        const input = e.target.closest('#rec-body .in');
+        if (!input) return;
+        const tr = input.closest('tr'), r = rows[+tr.dataset.i], f = input.dataset.f;
+        r[f] = input.value;
+        if (f === 'lost') { r.lostManual = input.value !== ''; input.classList.toggle('rec-auto', !r.lostManual); if (!r.lostManual) autoLost(r); }
+        else if (f !== 'name') autoLost(r);
+        const lost = tr.querySelector('[data-f=lost]');
+        if (f !== 'lost' && lost.value !== r.lost) lost.value = r.lost;
+        tr.querySelector('.rec-diff').textContent = diffOf(r);
+        preview();
+    });
+    root.addEventListener('focusout', e => {
+        if (!e.target.classList.contains('rec-name')) return;
+        e.target.value = titleCaseName(e.target.value);
+        rows[+e.target.closest('tr').dataset.i].name = e.target.value;
+        preview();
+    });
+    // Enter moves to the same column on the next row.
+    root.addEventListener('keydown', e => {
+        const input = e.key === 'Enter' && e.target.closest('#rec-body .in');
+        if (!input) return;
+        e.preventDefault();
+        const next = $('rec-body').querySelector(`tr[data-i="${+input.closest('tr').dataset.i + 1}"] [data-f="${input.dataset.f}"]`);
+        if (next) next.focus();
+    });
+    root.addEventListener('click', e => { if (e.target.closest('#rec-save')) save(); });
 
-    function init() {
-        $('rec-date').max = today();
-        $('rec-format').addEventListener('change', () => { fillCount(true); defaultName(); });
-        $('rec-courts').addEventListener('change', () => fillCount(true));
-        $('rec-count').addEventListener('change', () => resize(parseInt($('rec-count').value)));
-        $('rec-date').addEventListener('change', () => { defaultName(); preview(); });
-        $('rec-name').addEventListener('input', () => { $('rec-name').dataset.touched = '1'; });
-        $('rec-body').addEventListener('input', e => {
-            const input = e.target.closest('.rec-in');
-            if (!input) return;
-            const tr = input.closest('tr'), r = rows[+tr.dataset.i], f = input.dataset.f;
-            r[f] = input.value;
-            if (f === 'lost') { r.lostManual = input.value !== ''; input.classList.toggle('rec-auto', !r.lostManual); if (!r.lostManual) autoLost(r); }
-            else if (f !== 'name') autoLost(r);
-            const lostIn = tr.querySelector('[data-f=lost]');
-            if (f !== 'lost' && lostIn.value !== r.lost) lostIn.value = r.lost;
-            tr.querySelector('.rec-diff').textContent = diffOf(r);
-            preview();
-        });
-        // Enter moves to the same column on the next row
-        $('rec-body').addEventListener('focusout', e => {
-            const input = e.target.closest('.rec-name');
-            if (!input) return;
-            input.value = titleCaseName(input.value);
-            rows[+input.closest('tr').dataset.i].name = input.value;
-            preview();
-        });
-        $('rec-points').addEventListener('change', () => { rows.forEach(autoLost); renderTable(); });
-        $('rec-body').addEventListener('keydown', e => {
-            if (e.key !== 'Enter') return;
-            const input = e.target.closest('.rec-in');
-            if (!input) return;
-            e.preventDefault();
-            const next = $('rec-body').querySelector(`tr[data-i="${+input.closest('tr').dataset.i + 1}"] [data-f="${input.dataset.f}"]`);
-            if (next) next.focus();
-        });
-        $('rec-save').addEventListener('click', save);
-        fillCount(false);
-    }
-
-    init();
-    return { open: () => { $('rec-date').max = today(); } };
+    // What was typed stays while you look at another page.
+    return { open: () => { if (!$('rec-table')) draw(); $('rec-date').max = K.today(); } };
 })();

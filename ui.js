@@ -1,438 +1,235 @@
-/* App shell: navigation (sidebar + phone bottom bar), light/dark theme, page header,
-   summary tiles, live/archive metrics, online-database dialog, PWA install. Engine lives in app.js. */
-(() => {
-  const $ = id => document.getElementById(id);
-  const SCREENS = ['setup-screen', 'tournament-screen', 'vault-screen', 'archive-view-screen', 'players-screen', 'analysis-screen', 'record-screen', 'live-video-screen'];
-  const NAV_OF = { 'setup-screen': 'setup', 'tournament-screen': 'live', 'vault-screen': 'vault', 'archive-view-screen': 'vault', 'players-screen': 'players', 'analysis-screen': 'analysis', 'record-screen': 'record', 'live-video-screen': 'watch' };
-  const TITLES = {
-    'setup-screen': ['New tournament', 'Choose a format, courts and players'],
-    'tournament-screen': ['Live tournament', 'Enter scores court by court, then submit the round'],
-    'vault-screen': ['Tournaments', 'Resume, review or delete saved tournaments'],
-    'archive-view-screen': ['Tournament details', 'Final standings and match log'],
-    'players-screen': ['Player stats', 'Career records across every tournament'],
-    'analysis-screen': ['Analysis', 'Monthly trends, best teammates and closest rivals'],
-    'record-screen': ['Record a past tournament', 'Add an old tournament from its final table'],
-    'live-video-screen': ['Watch live', 'Choose your view']
-  };
-  const icon = name => `<svg><use href="#i-${name}"/></svg>`;
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  let lastScreen = null;
+/* The frame around the pages: which page is open (from the web address), the header, day and night,
+   opening, sharing and deleting tournaments, the installed app. Pages are drawn by their own files. */
+window.App = (() => {
+    const K = Kit;
+    const $ = id => document.getElementById(id);
+    const phone = matchMedia('(max-width: 759px)');
+    const saved = id => getSavedTournaments().find(t => t.id === id);
+    const hasLive = () => !!tournamentId && participants.length > 0 && !isTournamentFinished;
 
-  const current = () => SCREENS.find(id => !$(id).classList.contains('hidden')) || 'setup-screen';
-  const hasLive = () => typeof participants !== 'undefined' && participants.length > 0;
-  const saved = () => { try { return getSavedTournaments(); } catch (e) { return []; } };
-  function showScreen(id) { SCREENS.forEach(s => $(s).classList.toggle('hidden', s !== id)); }
+    /* ---------- the pages. nav: which button is lit; back: the arrow on a phone; bare: no bar at the bottom ---------- */
+    const PAGES = {
+        home: { nav: 'home', title: () => 'Home', show: () => HomePage.render() },
+        tournaments: { nav: 'tournaments', title: () => 'Tournaments', show: () => TournamentsPage.render() },
+        results: { nav: 'tournaments', title: () => ResultsPage.title(), short: 'Results', back: '#/tournaments', show: (id, part) => ResultsPage.open(id, part) },
+        players: { nav: 'players', title: () => 'Players', show: () => Players.render() },
+        profile: { nav: 'players', title: () => ProfilePage.title(), back: '#/players', show: (kind, key, tab) => ProfilePage.open(kind, key, tab) },
+        watch: { nav: 'watch', title: () => 'Watch' },
+        record: { nav: 'tournaments', title: () => 'Add a past result', back: '#/tournaments', show: () => Recorder.open() },
+        new: { nav: '', title: () => 'New tournament', back: () => SetupPage.back(), bare: true, show: part => SetupPage.open(part) },
+        live: { nav: 'home', title: () => LivePage.title(), back: '#/home', bare: true, show: () => LivePage.render() }
+    };
+    let page = '';        // the open page
+    let waiting = '';     // an address whose tournament has not been downloaded yet
 
-  /* ----- light / dark theme ----- */
-  function setTheme(t) {
-    document.documentElement.dataset.theme = t;
-    try { localStorage.setItem('padel_theme', t); } catch (e) {}
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = t === 'dark' ? '#0B1220' : '#F8FAFC';
-  }
-  document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.themeSet)));
-  $('themeBtnMobile').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
-  setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+    function read(hash) {
+        const [, name = '', a = '', b = ''] = String(hash || '').split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+        switch (name) {
+            case '': case 'home': return ['home'];
+            case 'new': return ['new', a];
+            case 'live': return ['live', a];
+            case 'tournaments': return ['tournaments'];
+            case 'results': return a ? ['results', a, b] : ['tournaments'];
+            case 'players': return a ? ['profile', 'player', a, b] : ['players'];
+            case 'pairs': return a ? ['profile', 'team', a, b] : ['players'];
+            case 'watch': return ['watch'];
+            case 'record': return ['record'];
+            // addresses from before version 2
+            case 'archive': return a ? ['results', a] : ['tournaments'];
+            case 'analysis': return a ? ['profile', 'player', a, { teammates: 'teammates', opponents: 'opponents', method: 'how' }[b] || ''] : ['players'];
+            default: return ['home'];
+        }
+    }
+    function route() {
+        const hash = location.hash;
+        let [name, ...args] = read(hash);
+        waiting = '';
+        if (name === 'live') {
+            const id = args[0], t = id && saved(id);
+            if (id && !t && id !== tournamentId) { waiting = hash; if (synced()) { K.toast('That tournament isn’t here any more.'); return go('#/home', true); } name = 'home'; }
+            else if (t && (t.isFinished || t.recorded || !TournamentsPage.mayRun(t))) return go(`#/results/${encodeURIComponent(id)}`, true);
+            else if (id && id !== tournamentId) { play(id, false, true); return; }
+            else if (!hasLive()) return go('#/home', true);
+            else if (!id) { history.replaceState(history.state, '', `#/live/${encodeURIComponent(tournamentId)}`); }
+        }
+        if (name === 'results' && !saved(args[0])) waiting = hash;
+        show(name, args);
+    }
+    const synced = () => CloudSync.state.api === 'none' || !!CloudSync.state.lastSync;
 
-  /* ----- summary tiles ----- */
-  function summary() {
-    const list = saved();
-    const done = list.filter(t => t.isFinished).length;
-    const online = list.filter(t => t._synced).length;
-    const live = hasLive() && !isTournamentFinished;
-    const tiles = [
-      ['Saved tournaments', list.length, online ? `${online} online` : 'on this device', 'archive', online],
-      ['In progress', list.length - done, 'can be resumed', 'play'],
-      ['Completed', done, done ? 'champions crowned' : 'none yet', 'trophy'],
-      ['Live round', live ? currentRound : '–', live ? esc(tournamentName) : 'no live event', 'court', live]
-    ];
-    // Placeholders while the first download is still running on a device with nothing saved.
-    const loading = !list.length && window.CloudSync && CloudSync.state.api === 'checking';
-    $('summary').innerHTML = tiles.map(([l, v, n, ic, up]) =>
-      `<div class="sum-tile"><span>${l}</span><strong${loading ? ' class="loading" aria-label="Loading"' : ''}>${loading ? '0' : v}</strong><small${up ? ' class="up"' : ''}>${n}</small><i class="sum-icon">${icon(ic)}</i></div>`).join('');
-    $('navArchiveCount').textContent = list.length;
-  }
+    function show(name, args) {
+        const p = PAGES[name], fresh = name !== page;
+        if (fresh) LivePage.closePad();
+        document.querySelectorAll('.screen').forEach(s => { s.hidden = s.id !== `${name}-screen`; });
+        page = name;
+        document.body.classList.toggle('no-bar', !!p.bare);
+        if (p.show) p.show(...args);
+        WatchPage.toggle(name === 'watch');
+        header();
+    }
+    function header() {
+        const p = PAGES[page], title = p.title();
+        document.title = page === 'home' ? 'PadelCenter' : `${title} · PadelCenter`;
+        document.querySelectorAll('[data-nav]').forEach(a => { const on = a.dataset.nav === p.nav; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+        document.body.classList.toggle('inner', !!p.back);
+        $('topBack').hidden = $('topTitle').hidden = !p.back;
+        $('topTitle').firstElementChild.textContent = p.short || title;
+        $('topNew').hidden = page === 'new';
+        $('topClose').hidden = page !== 'new';
+    }
 
-  /* ----- live tournament + archive record metrics ----- */
-  const metric = (v, l) => `<div class="metric"><b>${v}</b><small>${l}</small></div>`;
-  function liveDetails() {
-    if (!hasLive()) return;
-    const unit = isTeamFormat() ? 'Teams' : 'Players';
-    $('liveMetrics').innerHTML = metric(participants.length, unit) + metric(totalCourts, totalCourts === 1 ? 'Court' : 'Courts')
-      + metric(isTournamentFinished ? 'Done' : currentRound, isTournamentFinished ? 'Finished' : 'Current round') + metric(maxPoints, 'Points per match');
-    $('liveChip').textContent = isTournamentFinished ? '🏆 COMPLETED' : '● LIVE TOURNAMENT';
-    const rt = $('round-title').textContent.trim();
-    $('roundChip').textContent = isTournamentFinished ? 'Finished' : '● ' + (rt || 'Round ' + currentRound);
-  }
-  function viewDetails() {
-    const id = typeof currentlyViewingArchiveId !== 'undefined' ? currentlyViewingArchiveId : null;
-    const t = id && saved().find(x => x.id === id);
-    if (!t) return;
-    const rounds = t.totalRoundsPlayed !== undefined ? t.totalRoundsPlayed : (t.totalRounds || 0);
-    const n = (t.participants || t.players || []).length;
-    $('viewMetrics').innerHTML = metric(n, isTeamFormat(t.format) ? 'Teams' : 'Players') + metric(t.totalCourts || '–', 'Courts')
-      + metric(t.recorded ? '–' : rounds, 'Rounds played') + metric(t.maxPoints || '–', 'Points per match');
-    $('view-modal-resume-btn').hidden = $('view-resume-bottom').hidden = !!t.recorded;
-    $('view-modal-resume-btn').textContent = t.isFinished ? 'Continue playing' : 'Resume';
-    $('view-resume-bottom').querySelector('span').textContent = t.isFinished ? 'Continue playing' : 'Resume playing';
-    $('viewChip').textContent = t.recorded ? 'RECORDED RESULT' : t.isFinished ? `🏆 ${Rating.winners(rankStandings(t.participants || [], t.format), t.format).map(p => p.name).join(', ') || t.winner || 'COMPLETED'}` : '● IN PROGRESS';
-  }
-
-  /* ----- New tournament: format summary card ----- */
-  function formatCard() {
-    const sel = $('tournament-type');
-    $('formatCardTitle').textContent = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
-    $('formatCardText').textContent = $('format-bubble-text').textContent;
-  }
-  $('tournament-type').addEventListener('change', formatCard);
-  ['tournament-type', 'court-count', 'participant-count'].forEach(id => $(id).addEventListener('change', updateEqualGamesInfo));
-  // The late-player list follows the names typed on the setup screen.
-  let lateTimer = null;
-  const lateRefresh = () => { clearTimeout(lateTimer); lateTimer = setTimeout(renderLatePicker, 150); };
-  ['tournament-type', 'court-count', 'participant-count'].forEach(id => $(id).addEventListener('change', lateRefresh));
-  $('participant-grid').addEventListener('input', lateRefresh);
-  $('participant-grid').addEventListener('focusout', lateRefresh);
-  renderLatePicker();
-  updateEqualGamesInfo();
-  $('tipLink').addEventListener('click', e => {
-    setMenu(false); showScreen('setup-screen'); sync();
-    requestAnimationFrame(() => { $('formatCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); toggleFormatBubble(e); });
-  });
-
-  /* ----- header + nav state ----- */
-  function sync() {
-    const cur = current(), nav = NAV_OF[cur], live = hasLive() && !isTournamentFinished;
-    // Matches come first: the summary cards show only on the archive page.
-    $('summary').hidden = cur !== 'vault-screen';
-    document.querySelectorAll('.tabbar button[data-nav]').forEach(b => {
-      b.classList.toggle('active', b.dataset.nav === nav);
-      if (b.dataset.nav === 'live') b.disabled = !hasLive();
+    /* ---------- moving between pages; Back returns to the same place on the page ---------- */
+    const spots = new Map();
+    let entry = 0, last = 0;
+    try { history.scrollRestoration = 'manual'; } catch (e) {}
+    addEventListener('scroll', () => { last = scrollY; }, { passive: true });
+    function arrive(back) {
+        const before = page, id = (history.state || {}).pc, known = back && id !== undefined && spots.has(id);
+        spots.set(entry, last);
+        if (id === undefined) { entry = Date.now() + Math.random(); history.replaceState({ ...(history.state || {}), pc: entry }, ''); } else entry = id;
+        const from = read.path; read.path = location.hash.split('/').slice(0, 3).join('/');
+        route();
+        if (known) scrollTo(0, spots.get(id)); else if (before !== page || from !== read.path) { if (!/\/rounds$/.test(location.hash)) scrollTo(0, 0); }
+    }
+    addEventListener('popstate', () => arrive(true));
+    function go(hash, replace) {
+        if (hash === location.hash) return arrive(false);
+        if (replace) { history.replaceState(history.state, '', hash); return arrive(false); }
+        spots.set(entry, last);
+        history.pushState(null, '', hash);
+        arrive(false);
+    }
+    // Links inside the app: the same as go(), so the old page's place is kept.
+    document.addEventListener('click', e => {
+        const a = e.target.closest('a[href^="#/"]');
+        if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        const hash = a.getAttribute('href');
+        if (hash === '#/new' && page !== 'new') SetupPage.reset();
+        // Tabs of one page replace each other, so Back leaves the page.
+        go(hash, a.getAttribute('role') === 'tab' || (page === 'new' && /^#\/new/.test(hash)));
     });
-    syncControls();
-    document.querySelectorAll('.nav-item[data-nav]').forEach(b => {
-      const on = b.dataset.nav === nav;
-      b.classList.toggle('active', on);
-      on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-      if (b.dataset.nav === 'live') b.classList.toggle('disabled', !hasLive());
+    $('topBack').addEventListener('click', () => { const b = PAGES[page].back; if (typeof b === 'function') b(); else go(b); });
+
+    /* ---------- tournaments: open to play, finish, share, delete ---------- */
+    async function play(id, more, quiet) {
+        const t = saved(id);
+        if (!t) return K.toast('This tournament is not on this device.');
+        if (t.recorded || (t.isFinished && !more)) return go(`#/results/${encodeURIComponent(id)}`, quiet);
+        const problem = await openTournament(id, { reopen: !!more });
+        if (problem) { K.tell('It can’t be opened now', problem); if (quiet) go('#/home', true); return; }
+        const hash = `#/live/${encodeURIComponent(id)}`;
+        if (location.hash === hash) show('live', [id]); else go(hash, quiet);
+    }
+    function finished(id) {
+        go(`#/results/${encodeURIComponent(id)}`, true);
+        confetti();
+    }
+    async function share(id) {
+        if (id === tournamentId && hasLive()) autoSaveCurrentTournament();
+        const t = saved(id), online = CloudSync.state.api === 'up';
+        if (!t) return;
+        if (!t._synced && !(online && CloudSync.canWrite())) return K.tell('There is no link yet', online ? 'This tournament is only on this device. Log in, and it is saved online so everyone can open the link.' : 'The link needs the online database, which can’t be reached right now.');
+        const url = new URL('view.html?t=' + encodeURIComponent(id), location.href).href, text = `${K.title(t)}: ${t.isFinished ? 'final standings' : 'live standings'}`;
+        if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+            try { await navigator.share({ title: text, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+        }
+        try { await navigator.clipboard.writeText(url); K.toast('Link copied. Anyone with it can follow the standings.'); }
+        catch (e) { K.tell('Copy this link', url); }
+    }
+    async function remove(id, name) {
+        const t = saved(id);
+        if (!CloudSync.mayDeleteTournament(t || null)) return K.tell('Only the master can delete this', 'It is saved online. Ask the master to delete it.');
+        if (!await K.ask({ title: 'Delete this tournament?', text: `${t ? K.title(t) : name} disappears for everyone, and its matches no longer count for the players. This can’t be undone.`, yes: 'Delete', danger: true })) return;
+        const here = id === tournamentId && page === 'live';
+        if (here) go('#/tournaments', true);
+        deleteTournament(id);
+        if (page === 'results') go('#/tournaments', true);
+        K.toast('The tournament is deleted.');
+    }
+
+    /* ---------- a little confetti for the winner ---------- */
+    function confetti() {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const c = document.createElement('canvas'), dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight, x = c.getContext('2d'), css = getComputedStyle(document.documentElement);
+        const colours = ['--pri', '--acc', '--third', '--tie', '--ink'].map(v => css.getPropertyValue(v).trim());
+        c.id = 'confetti'; c.width = W * dpr; c.height = H * dpr;
+        document.body.appendChild(c);
+        x.scale(dpr, dpr);
+        const bits = Array.from({ length: phone.matches ? 90 : 160 }, () => ({ x: W * Math.random(), y: -20 - H * .5 * Math.random(), v: 2 + 2.6 * Math.random(), s: 6 + 6 * Math.random(), a: 6.3 * Math.random(), r: .16 * Math.random() - .08, d: 1.6 * Math.random() - .8, c: colours[Math.floor(4.4 * Math.random())] }));
+        const end = performance.now() + 4200;
+        (function frame(now) {
+            x.clearRect(0, 0, W, H);
+            x.globalAlpha = Math.max(0, Math.min(1, (end - now) / 900));
+            for (const b of bits) { b.y += b.v; b.x += b.d; b.a += b.r; x.save(); x.translate(b.x, b.y); x.rotate(b.a); x.fillStyle = b.c; x.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2); x.restore(); }
+            if (now < end) requestAnimationFrame(frame); else c.remove();
+        })(performance.now());
+    }
+
+    /* ---------- day and night ---------- */
+    function theme(t, keep) {
+        document.documentElement.dataset.theme = t;
+        if (keep) try { localStorage.setItem('padel_theme', t); } catch (e) {}
+        document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#060A14' : '#F0E3CB';
+        const label = t === 'dark' ? 'Change to day' : 'Change to night';
+        $('themeBtn').title = label; $('themeBtn').setAttribute('aria-label', label);
+        Art.paint();
+    }
+    $('themeBtn').addEventListener('click', () => theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
+    // Until someone presses the button, the app follows the device.
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => { let own = null; try { own = localStorage.getItem('padel_theme'); } catch (x) {} if (!own) theme(e.matches ? 'dark' : 'light'); });
+
+    /* ---------- dialogs close with their button, or by pressing beside them ---------- */
+    document.addEventListener('click', e => {
+        const b = e.target.closest('[data-close]'), d = e.target.closest('dialog');
+        if (b && d && d.open) d.close();
     });
-    $('liveDot').hidden = !live;
-    const [t, s] = TITLES[cur];
-    $('pageTitle').textContent = t;
-    $('pageSub').textContent = s;
-    $('headCta').hidden = cur === 'setup-screen' || cur === 'live-video-screen';
-    if (window.WatchLive) WatchLive.toggle(cur === 'live-video-screen');
-    summary();
-    if (cur === 'tournament-screen') liveDetails();
-    if (cur === 'archive-view-screen') viewDetails();
-    if (cur === 'setup-screen') formatCard();
-    if (cur !== lastScreen) { lastScreen = cur; window.scrollTo({ top: 0 }); }
-    writeRoute();
-  }
-
-  /* ----- hide controls that need a key ----- */
-  function syncControls() {
-    const viewOnly = !!window.CloudSync && CloudSync.state.api === 'up' && !CloudSync.canWrite();
-    const rec = typeof tournamentId !== 'undefined' && saved().find(t => t.id === tournamentId);
-    const blocked = !!window.CloudSync && !CloudSync.mayDeleteTournament(rec || null);
-    const del = document.querySelector('#tournament-screen .btn-danger');
-    if (del) del.hidden = viewOnly || blocked;
-  }
-
-  /* ----- a web address for each page, tournament and player ----- */
-  let routing = true;   // true until the address the page was opened with has been applied
-  function routeFor() {
-    const cur = current();
-    if (cur === 'archive-view-screen') return '#/archive/' + encodeURIComponent(currentlyViewingArchiveId || '');
-    if (cur === 'players-screen') { const p = window.Players && Players.selected(); return '#/players' + (p ? '/' + encodeURIComponent(p) : ''); }
-    if (cur === 'analysis-screen') return '#/analysis' + (window.AnalysisPage ? AnalysisPage.path() : '');
-    return { 'setup-screen': '#/new', 'tournament-screen': '#/live/' + encodeURIComponent(typeof tournamentId !== 'undefined' ? tournamentId : ''), 'vault-screen': '#/archive', 'record-screen': '#/record', 'live-video-screen': '#/watch' }[cur];
-  }
-  function writeRoute() {
-    if (routing) return;
-    const hash = routeFor();
-    if (hash && hash !== location.hash) history.pushState(null, '', hash);
-  }
-  let waiting = null;   // a linked tournament that has not been downloaded yet
-  function applyRoute(hash) {
-    const [, page, arg, part] = (hash || '').split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return ''; } });
-    routing = true;
-    waiting = null;
-    const rec = arg && saved().find(t => t.id === arg);
-    if (page === 'live') {
-      if (rec && !rec.recorded && (arg !== tournamentId || !hasLive())) { go('setup'); resumeTournamentById(arg, false, true); }
-      else if (hasLive()) go('live');
-      else { go('setup'); if (arg) waiting = hash; }
-    } else if (page === 'archive' && arg) {
-      if (rec) { go('vault'); viewTournamentDetails(arg); } else { go('vault'); waiting = hash; }
-    } else if (page === 'archive') go('vault');
-    else if (page === 'players') { go('players'); if (arg) Players.open(arg); }
-    else if (page === 'analysis') { showScreen('analysis-screen'); AnalysisPage.open(arg, part); }
-    else if (page === 'record') go('record');
-    else if (page === 'watch') go('watch');
-    else if (page === 'new') go('setup');
-    sync();
-    routing = false;
-  }
-  window.addEventListener('popstate', () => applyRoute(location.hash || '#/new'));
-  window.addEventListener('padel:player-selected', writeRoute);
-
-  /* ----- navigation (sidebar, phone bottom bar, header button) ----- */
-  function go(n) {
-    if (n === 'setup') showScreen('setup-screen');
-    else if (n === 'live') showScreen('tournament-screen');
-    else if (n === 'players') { showScreen('players-screen'); Players.render(); }
-    else if (n === 'analysis') { showScreen('analysis-screen'); AnalysisPage.render(); }
-    else if (n === 'record') { showScreen('record-screen'); Recorder.open(); }
-    else if (n === 'watch') showScreen('live-video-screen');
-    else { showScreen('vault-screen'); openVaultScreen(); }
-    sync();
-  }
-  $('sidebar').addEventListener('click', e => {
-    const b = e.target.closest('.nav-item[data-nav]');
-    if (b && !b.classList.contains('disabled')) { go(b.dataset.nav); setMenu(false); }
-  });
-
-  $('tabbar').addEventListener('click', e => {
-    const b = e.target.closest('button[data-nav]');
-    if (b && !b.disabled) { go(b.dataset.nav); setMenu(false); }
-  });
-
-  /* ----- phones: the sidebar slides in from the menu button ----- */
-  const phone = window.matchMedia('(max-width: 759px)');
-  const sidebar = $('sidebar'), scrim = $('scrim'), menuBtn = $('menuBtn');
-  const syncInert = () => sidebar.toggleAttribute('inert', phone.matches && !sidebar.classList.contains('open'));
-  function setMenu(open) {
-    if (!phone.matches) open = false;
-    if (open === sidebar.classList.contains('open')) return syncInert();
-    sidebar.classList.toggle('open', open);
-    scrim.hidden = !open;
-    requestAnimationFrame(() => scrim.classList.toggle('show', open));
-    document.body.classList.toggle('menu-open', open);
-    menuBtn.setAttribute('aria-expanded', String(open));
-    syncInert();
-    (open ? sidebar.querySelector('.nav-item.active') || sidebar.querySelector('.nav-item') : menuBtn).focus({ preventScroll: true });
-  }
-  menuBtn.addEventListener('click', () => setMenu(true));
-  $('sideClose').addEventListener('click', () => setMenu(false));
-  scrim.addEventListener('click', () => setMenu(false));
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && sidebar.classList.contains('open')) setMenu(false); });
-  phone.addEventListener('change', () => { if (!phone.matches) setMenu(false); syncInert(); });
-  syncInert();
-  $('headCta').addEventListener('click', () => go('setup'));
-
-  /* ----- share a read-only standings page ----- */
-  async function shareStandings(id, name) {
-    if (!id) return;
-    const url = new URL('view.html?t=' + encodeURIComponent(id), location.href).href;
-    const rec = saved().find(t => t.id === id);
-    const online = window.CloudSync && CloudSync.state.api === 'up';
-    if (!online || !CloudSync.canWrite()) {
-      if (!rec || !rec._synced) {
-        alert(online
-          ? 'This tournament is not in the online database yet. Log in (account button) so the link can show it and update live.'
-          : 'The standings link needs the online database, which is not reachable right now.');
-        return;
-      }
-    }
-    const text = `${name || 'Padel'} – live standings`;
-    try {
-      if (navigator.share) { await navigator.share({ title: text, text, url }); return; }
-    } catch (e) { if (e && e.name === 'AbortError') return; }
-    try { await navigator.clipboard.writeText(url); alert('Link copied:\n' + url + '\n\nAnyone with the link can see the standings (read only). It updates automatically.'); }
-    catch (e) { prompt('Copy this link:', url); }
-  }
-  document.querySelectorAll('[data-share]').forEach(b => b.addEventListener('click', () => {
-    if (b.dataset.share === 'live') { autoSaveCurrentTournament(); shareStandings(tournamentId, tournamentName); }
-    else {
-      const id = typeof currentlyViewingArchiveId !== 'undefined' ? currentlyViewingArchiveId : null;
-      const t = id && saved().find(x => x.id === id);
-      shareStandings(id, t && t.name);
-    }
-  }));
-
-  /* ----- Excel backup (master key) ----- */
-  $('backupBtn').addEventListener('click', () => Backup.download());
-  function backupState() {
-    const master = window.CloudSync && CloudSync.isMaster();
-    $('backupBtn').disabled = !master;
-    $('backupBtn').title = master ? 'Download everything as an Excel workbook' : 'Needs master access';
-  }
-
-  /* ----- archive filter ----- */
-  window.archiveFilter = 'all';
-  $('archiveFilter').addEventListener('click', e => {
-    const b = e.target.closest('button[data-filter]');
-    if (!b) return;
-    window.archiveFilter = b.dataset.filter;
-    $('archiveFilter').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
-    renderSavedTournamentsList();
-  });
-
-  /* ----- keep shell in sync with the engine (no engine hooks needed) ----- */
-  const mo = new MutationObserver(sync);
-  SCREENS.forEach(id => mo.observe($(id), { attributes: true, attributeFilter: ['class'] }));
-  [$('archive-count-badge'), $('round-title'), $('format-bubble-text'), $('tournament-completed-banner')]
-    .forEach(el => mo.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] }));
-
-  /* ----- online database status + organiser key ----- */
-  const dialog = $('syncDialog');
-  function syncStatus() {
-    if (!window.CloudSync) return;
-    const st = CloudSync.status();
-    $('syncLabel').textContent = st.label;
-    $('syncDot').dataset.tone = $('syncDialogDot').dataset.tone = $('syncDotMobile').dataset.tone = st.tone;
-    $('syncBtn').title = $('syncBtnMobile').title = 'Online database: ' + st.label;
-    $('syncDetail').textContent = st.detail;
-    $('syncBtn').classList.toggle('sync-off', CloudSync.state.api === 'none');
-    $('syncForget').hidden = !CloudSync.hasStoredKey();
-    // Stream settings are always shown, and usable only by organisers.
-    const organiser = CloudSync.canWrite();
-    $('streamBtn').disabled = $('streamBtnMobile').disabled = !organiser;
-    $('streamBtn').title = $('streamBtnMobile').title = organiser ? 'Live stream settings' : 'Log in as an organiser to change the stream';
-  }
-  const openSync = () => { setMenu(false); $('syncKey').value = ''; syncStatus(); dialog.showModal(); };
-  $('syncBtn').addEventListener('click', openSync);
-  $('syncBtnMobile').addEventListener('click', openSync);
-  const openStream = () => { setMenu(false); $('streamDialog').showModal(); WatchLive.loadForm(); };
-  $('streamBtn').addEventListener('click', openStream);
-  $('streamBtnMobile').addEventListener('click', openStream);
-  $('streamClose').addEventListener('click', () => $('streamDialog').close());
-  $('syncClose').addEventListener('click', () => dialog.close());
-  $('syncNowBtn').addEventListener('click', () => CloudSync.syncNow());
-  $('syncForget').addEventListener('click', async () => { await CloudSync.setKey(''); syncStatus(); });
-  $('syncForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const key = $('syncKey').value.trim();
-    if (!key) return $('syncKey').focus();
-    $('syncSave').disabled = true;
-    const ok = await CloudSync.setKey(key);
-    $('syncSave').disabled = false;
-    syncStatus();
-    if (ok) dialog.close();
-    else {
-      if (CloudSync.state.api === 'up') { await CloudSync.setKey(''); $('syncDetail').textContent = 'That key was not accepted. Check it and try again.'; }
-      $('syncKey').select();
-    }
-  });
-  window.addEventListener('padel:data-changed', () => {
-    syncStatus(); summary(); backupState(); syncControls();
-    if (current() === 'vault-screen') renderSavedTournamentsList();
-    if (waiting && CloudSync.state.lastSync) { const hash = waiting; waiting = null; if (location.hash === hash || current() === 'setup-screen' || current() === 'vault-screen') applyRoute(hash); }
-  });
-
-  /* ----- PWA install + service worker ----- */
-  let deferred = null;
-  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('installBtn').hidden = false; });
-  $('installBtn').addEventListener('click', async () => {
-    if (!deferred) return;
-    deferred.prompt(); await deferred.userChoice; deferred = null; $('installBtn').hidden = true;
-  });
-  window.addEventListener('appinstalled', () => { $('installBtn').hidden = true; });
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(err => console.log('Service Worker registration failed:', err)));
-  }
-
-  /* ----- inline messages instead of pop-ups ----- */
-  window.showFieldError = (anchor, message) => {
-    if (!anchor) return;
-    document.querySelectorAll('.field-error.auto').forEach(x => x.remove());
-    const p = document.createElement('p');
-    p.className = 'field-error auto';
-    p.setAttribute('role', 'alert');
-    p.textContent = message;
-    anchor.after(p);
-    p.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  };
-  let toastTimer = null;
-  window.showToast = message => {
-    let t = $('toast');
-    if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
-    t.textContent = message;
-    t.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 7000);
-  };
-
-  /* ----- score boxes: whole numbers only, and say when a value is changed ----- */
-  const note = (input, message) => window.showFieldError(input.closest('.score-box, .edit-scores'), message);
-  // After a decimal point the box is emptied and the rest of that number is ignored, so "7.6" can
-  // never turn into 7 or 76.
-  let rejected = null, rejectTimer = null;
-  const clearRejected = () => { rejected = null; clearTimeout(rejectTimer); };
-  document.addEventListener('beforeinput', e => {
-    const el = e.target;
-    if (!el.classList || !el.classList.contains('score-input') || !e.data) return;
-    if (el !== rejected && !/[^0-9]/.test(e.data)) return;
-    e.preventDefault();
-    if (el !== rejected) {
-      el.value = '';
-      el.dispatchEvent(new Event('input', { bubbles: true }));   // empties the other side too
-      note(el, 'Whole numbers only. Type the score again.');
-    }
-    rejected = el;
-    clearTimeout(rejectTimer);
-    rejectTimer = setTimeout(clearRejected, 1200);
-  }, true);
-  document.addEventListener('focusout', clearRejected);
-  document.addEventListener('input', e => {
-    const el = e.target;
-    if (!el.classList || !el.classList.contains('score-input')) return;
-    document.querySelectorAll('.field-error.auto').forEach(x => x.remove());
-    const v = el.value === '' ? null : Number(el.value), max = Number(el.max);
-    if (v === null) return;
-    if (!Number.isInteger(v)) { el.value = ''; note(el, 'Whole numbers only.'); }
-    else if (v > max) { el.value = max; note(el, `The maximum is ${max} points, so ${v} was changed to ${max}.`); }
-    else if (v < 0) { el.value = 0; note(el, 'Points can’t be below 0.'); }
-  }, true);
-
-  /* ----- touch screens: tap a score box and pick the number ----- */
-  const touch = window.matchMedia('(pointer: coarse)');
-  let pad = null;
-  const closePad = () => { if (pad) { pad.remove(); pad = null; document.body.classList.remove('pad-open'); } };
-  function openPad(input) {
-    closePad();
-    pad = document.createElement('div');
-    pad.className = 'score-pad';
-    const max = Number(input.max);
-    pad.innerHTML = `<div class="score-pad-head"><strong>Points (0 to ${max})</strong><button type="button" data-kb>Keyboard</button><button type="button" data-close>Done</button></div>
-      <div class="score-grid">${Array.from({ length: max + 1 }, (_, n) => `<button type="button" data-v="${n}" aria-pressed="${input.value === String(n)}">${n}</button>`).join('')}</div>`;
-    pad.addEventListener('pointerdown', e => e.preventDefault()); // keep the score box focused
-    pad.addEventListener('click', e => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      if (b.dataset.v !== undefined) {
-        if (input.isConnected) { input.value = b.dataset.v; input.dispatchEvent(new Event('input', { bubbles: true })); }
-        input.blur(); closePad();
-      } else if (b.hasAttribute('data-kb')) { closePad(); input.dataset.keyboard = '1'; input.inputMode = 'numeric'; input.blur(); input.focus(); }
-      else { input.blur(); closePad(); }
+    document.addEventListener('pointerdown', e => {
+        const d = e.target;
+        if (d.nodeName !== 'DIALOG' || !d.open || d.id === 'photoDialog') return;
+        const r = d.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
     });
-    document.body.appendChild(pad);
-    document.body.classList.add('pad-open');
-    input.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }
-  document.addEventListener('pointerdown', e => {
-    const el = e.target;
-    if (pad && !pad.contains(el) && !(el.classList && el.classList.contains('score-input'))) closePad();
-    if (touch.matches && el.classList && el.classList.contains('score-input') && !el.dataset.keyboard) el.inputMode = 'none';
-  }, true);
-  document.addEventListener('click', e => {
-    const el = e.target;
-    if (touch.matches && el.classList && el.classList.contains('score-input') && !el.dataset.keyboard) openPad(el);
-  });
-  new MutationObserver(() => closePad()).observe($('tournament-screen'), { attributes: true, attributeFilter: ['class'] });
 
-  sync();
-  syncStatus();
-  backupState();
+    /* ---------- when something changes: redraw the page that shows it ---------- */
+    let soon = 0;
+    function refresh() {
+        clearTimeout(soon);
+        soon = setTimeout(() => {
+            if (waiting) {
+                const hash = waiting, [name, id] = read(hash);
+                if (location.hash === hash && (saved(id) || synced())) return route();
+            }
+            const y = scrollY;
+            if (page === 'home') HomePage.render();
+            if (page === 'tournaments') TournamentsPage.render();
+            if (page === 'results') ResultsPage.render();
+            if (page === 'players') Players.render();
+            if (scrollY !== y) scrollTo(0, y);
+            header();
+        }, 30);
+    }
+    window.addEventListener('padel:data-changed', refresh);
+    window.addEventListener('padel:engine', e => { if (e.detail !== 'score') refresh(); });
+    // Other people's scores come in on the page that shows them.
+    CloudSync.follow(() => (page === 'watch' ? WatchPage.follow() : page === 'results' ? (saved(ResultsPage.id()) || {}).isFinished ? null : ResultsPage.id() : page === 'home' ? (HomePage.current() || {}).id : null));
 
-  /* ----- first load: reopen the tournament that was on screen, then the page in the address ----- */
-  const start = location.hash;
-  const open = () => {
-    const id = activeTournamentId();
-    const rec = id && saved().find(t => t.id === id);
-    if (rec && !rec.recorded) resumeTournamentById(id, false, true);
-    if (start) applyRoute(start); else { routing = false; history.replaceState(null, '', routeFor()); }
-  };
-  // after the engine has set up the form (its DOMContentLoaded handlers)
-  if (document.readyState === 'complete') open(); else window.addEventListener('load', open);
+    /* ---------- installing, and working offline ---------- */
+    let install = null;
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; $('installBtn').hidden = false; });
+    $('installBtn').addEventListener('click', async () => { if (!install) return; install.prompt(); await install.userChoice; install = null; $('installBtn').hidden = true; });
+    addEventListener('appinstalled', () => { $('installBtn').hidden = true; });
+    if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(err => console.log('Service worker not registered:', err)));
+
+    /* ---------- start: carry on with the tournament that was open, then the page in the address ---------- */
+    async function start() {
+        theme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+        const id = activeTournamentId(), t = id && saved(id);
+        if (t && !t.recorded && !t.isFinished && TournamentsPage.mayRun(t)) await openTournament(id, { restore: true });
+        if (!location.hash) history.replaceState(history.state, '', '#/home');
+        arrive(false);
+    }
+    start();
+
+    return { go, play, finished, share, remove, page: () => page };
 })();

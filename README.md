@@ -1,9 +1,9 @@
-# 🎾 Padel Tournament Center
+# PadelCenter
 
 A free, installable web app for running padel tournaments: Americano, Mexicano, Team formats and Beat the Box. It works offline in the browser, and when it is deployed on Vercel with a free Neon Postgres database it keeps a permanent, shared record of every tournament and every player's career stats.
 
 > **Repository description (for the GitHub "About" box):**
-> Padel tournament manager PWA — Americano, Mexicano, Team and Beat the Box formats with live scoring, leaderboards, an online tournament archive and all-time player stats. Vanilla JS + Vercel + Neon Postgres.
+> Padel tournament manager PWA: Americano, Mexicano, Hybrid, Team and Beat the Box formats with live scoring, standings, every past tournament online and a career page for each player. Vanilla JS + Vercel + Neon Postgres.
 
 **Suggested topics:** `padel` `tournament-manager` `americano` `mexicano` `pwa` `vanilla-js` `sports` `offline-first` `vercel` `neon` `postgres`
 
@@ -17,23 +17,25 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
   - Team Americano (fixed duos, social mix)
   - Beat the Box (king of the court, Box 1 to 8 ladder)
   - Hybrid (2 Americano rounds, then Mexicano seeding with challenge rounds, no multipliers; see below)
-- **1–8 courts**, match targets of 8 / 16 / 20 / 24 / 32 points
-- **Live scoring** with automatic re-ranking after each round and byes handled for you
-- **Leaderboard** ordered by average actual points per match, then win %, then titles, then points difference (Beat the Box keeps box order first). In a tournament’s own standings, equal average points share a position, first place included (1, 1, 3); all-time stats follow the listed order. Actual points are match points at 1.0x; "Matchmaking pts" (with rest points and multipliers) are only used for pairing
+- **1–8 courts**, 4–32 players or 2–16 pairs, matches to 8 / 16 / 20 / 24 / 32 points
+- **Three-step setup:** how you want to play, who is here (tap the names), courts and points
+- **Live round:** scores are entered on a drawing of each court. The first press starts level, the other side fills in by itself, and holding a key runs. Finish round opens when every court has a score
+- **Scores as they are typed** go to every other device, to Watch and to the shared page
+- **Standings** ordered by average actual points per match, then win %, then titles, then points difference (Beat the Box keeps box order first). In a tournament’s own standings, equal average points share a position, first place included (1, 1, 3); all-time stats follow the listed order. Actual points are match points at 1.0x; the points "for pairing" (with rest points and multipliers) are only used to decide who meets whom
 - **Americano:** everyone partners everyone exactly once, then it ends; teams are balanced by skill rating
-- **Skill rating (0–10)** from the last 30 matches within 4 months (20 needed): 40% win rate, 25% points share, 25% titles, 10% podiums. 🔥 shows the longest win streak
+- **Skill rating (0–10)** from the last 30 matches within 4 months (20 needed): 40% win rate, 25% points share, 25% titles, 10% podiums. The best run of wins is under "Show every column"
 - **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
 - **Fair rest points** (other formats): from 1.0x scores, a resting player gets their own average points per match, or half the match points if they haven't played yet; then times the multiplier of the court their standing puts them on
-- **Match history** and, for Americano formats, a full upcoming-rounds schedule
-- **Archive:** every tournament auto-saves; resume, review or delete it later
-- **Online database (new):** tournaments sync to Postgres, so the archive is the same on every phone and laptop and survives clearing the browser
-- **Player stats:** table of every player and team, ranked by average points per match, then win %, then titles. The main view uses each player's latest 30 matches; "All time" uses every match; both need 30 matches. One month needs 2 tournaments in that month. Titles, podiums and best finish are career totals, or those of the period when dates are chosen. "All players" also lists the others, without figures. Photos, nickname and playing side, and merging of duplicate names (master key)
-- **Analysis:** one player's monthly trends, any two months compared, best teammates (win %) and closest rivals (lowest average margin of all opponents), for the latest 30 matches, all time or one month, with the same minimums as Player stats. Every chart has a table, and "How it's calculated" lists the rules
-- **Record past tournaments:** add an old tournament from its final table (points won/lost, W/T/L per player); it goes into the archive, the database and Player stats
-- **Champion celebration** with confetti when a tournament is finished
-- **Watch live:** two camera views from Cloudflare Stream (setup in `STREAMING.md`)
+- **Results:** podium, table and every round, with the pairings still to come for Americano formats. Scores of earlier rounds can be corrected until 15 minutes after Save and exit
+- **Tournaments:** everything is saved as you go; continue, review, share or delete it later
+- **Online database:** tournaments sync to Postgres, so every phone and laptop shows the same and nothing is lost when a browser is cleared
+- **Players:** every player and pair, ranked by average points per match, then win %, then titles. The main view uses each player's latest 30 matches; "All time" uses every match; both need 30 matches. One month needs 2 tournaments in that month. Titles, podiums and best finish are career totals, or those of the period when dates are chosen. "Everyone" also lists the others, without figures. Photos, nickname and playing side are under Edit on a player's page; two names for one person are merged from the account menu (master)
+- **A page for each player:** titles on a shelf, form by month, any two months compared, teammates (matches won together) and opponents (closest first: the lowest average margin), for the latest 30 matches, all time or one month. "How it's worked out" lists the rules
+- **Add a past result:** enter the final table of a tournament played without the app; it counts for every player
+- **Watch:** two camera views from Cloudflare Stream (setup in `STREAMING.md`) beside the scores of the round being played
 - **Excel backup** of everything (master key)
-- **Responsive UI:** sidebar on desktop, icon rail on tablet, slide-in menu and bottom bar on phones
+- **Day and night:** "Desert clay" and "Night match", following the device until you choose. The courts, podium, trophy shelf and players' table are drawn from the real numbers
+- **Phones, tablets and computers**, from 320 px wide
 - **PWA:** installable, works offline after the first visit
 
 ## Super Mexicano multipliers
@@ -53,7 +55,7 @@ Rounds 1–2 are flat 1.0x. From round 3, each court's scores are multiplied by:
 
 The bottom court is always 1.0x; from 5 courts the top court is capped at 1.3x. Change the values in `SUPER_MEXICANO_COURT_MULTIPLIERS` in `app.js`.
 
-Points are kept exact (e.g. 9 × 1.225 = 11.025) in the app and the database, and every calculation and ranking uses the exact values. Screens show point totals as whole numbers rounded to the nearest (14.8 → 15, 15.3 → 15), and average points with up to two decimals; hover over a points value to see the exact figure.
+Points are kept exact (e.g. 9 × 1.225 = 11.025) in the app and the database, and every calculation and ranking uses the exact values. Screens show point totals as whole numbers rounded to the nearest (14.8 → 15, 15.3 → 15), and average points with two decimals.
 
 ## Hybrid mode
 
@@ -66,7 +68,7 @@ No multipliers, and nobody ever partners the same player twice in a row.
    - **Pairing:** two strong players never partner; strongest with weakest is preferred (1&8, then 1&7, 1&6…), avoiding every teammate and opponent from earlier rounds of the same challenge.
    - **Length:** at least 1 round, or 2 with extra players (so everyone plays one). After that the challenge continues until **every court's leaderboard group has changed**: at least one promotion or demotion in each group since it started (with 2 courts, one swap between the groups is enough). Safety limit: 4 challenge rounds.
    - **Rest points:** sitters in the first challenge round are paid later with the score they make in the next challenge round; later sitters get the average of their own challenge scores so far. If the tournament is finished before a waiting player has played, they get the last challenge round's average.
-5. **Actual pts column (Hybrid tables):** points from matches actually played, never rest points. It stays frozen for the whole challenge and updates when normal rounds resume. It is used to pair challenge rounds. Standings and the winner follow the same order as every other format.
+5. **"For challenges" (Hybrid, under Show every column):** points from matches actually played, never rest points. It stays frozen for the whole challenge and updates when normal rounds resume. It is used to pair challenge rounds. Standings and the winner follow the same order as every other format.
 
 Settings in `app.js`: `HYBRID_AMERICANO_ROUNDS`, `HYBRID_STABLE_ROUNDS_TO_TRIGGER`, `HYBRID_MAX_EXTRA_PLAYERS`, `HYBRID_MAX_CHALLENGE_ROUNDS`.
 
@@ -79,7 +81,7 @@ Everything here is on free plans: Vercel Hobby for the site and API, and Neon Fr
 3. **Add the database.** In the Vercel project, open the **Storage** tab, choose **Create Database → Neon** (Serverless Postgres), select the **Free** plan and connect it to the project for all environments. Vercel adds a `DATABASE_URL` environment variable for you.
 4. **Set the organiser key.** In **Settings → Environment Variables**, add `ADMIN_KEY` with a long random value (a password manager can generate one). This key is what allows a device to save to the database.
 5. **Redeploy** (Deployments → ⋯ → Redeploy) so the new variables take effect.
-6. **Create your own account.** Set `MASTER_KEY` too (step 4, a different value). Open the site, click **Database** (the cloud), enter the master key and click **Save key**. Under **Player stats**, open your own card, choose **Master**, type your phone number and click **Create account**. Then log in with the account button and choose your own password. (You need to appear in at least one saved tournament.)
+6. **Create your own account.** Set `MASTER_KEY` too (step 4, a different value). Open the site, press the account button, open **Use a key**, enter the master key and press **Use key**. Under **Players**, open your own page, press **Edit**, choose master, type your phone number and press **Create account**. Then log in from the account button and choose your own password. (You need to appear in at least one saved tournament.)
 
 The tables are created automatically on the first request, so there is no SQL to run. To see them, open the Neon console from the Vercel **Storage** tab.
 
@@ -89,12 +91,12 @@ The tables are created automatically on the first request, so there is no SQL to
 
 | | Not logged in | Organiser | Master (one person) |
 |---|---|---|---|
-| See the archive, standings, player stats | ✅ | ✅ | ✅ |
+| See tournaments, standings and players | ✅ | ✅ | ✅ |
 | Run a tournament on their own device | ✅ (kept on that device) | ✅ (saved to the database) | ✅ |
-| Create and record tournaments, stream settings | ❌ | ✅ | ✅ |
-| Delete tournaments, remove players, change photos, backup, accounts | ❌ | ❌ | ✅ |
+| Create tournaments, add past results, stream settings | ❌ | ✅ | ✅ |
+| Delete tournaments, merge names, change saved photos, backup, accounts | ❌ | ❌ | ✅ |
 
-The master creates, resets and removes accounts from each player's card under Player stats. Passwords are stored only as salted hashes, and logins last 90 days.
+The master creates, resets and removes accounts with **Edit** on that player's page. When two names are merged, the login moves to the name that is kept. Passwords are stored only as salted hashes, and logins last 90 days.
 
 ### Running it locally
 
@@ -115,7 +117,7 @@ npx vercel dev        # serves the site and /api on http://localhost:3000
 | `HISTORY_DAYS` | optional (60) | How old (days since it was played) a finished tournament must be before its match history can be removed. |
 | `CRON_SECRET` | optional | Protects `/api/maintenance` so only Vercel's daily job (or the master key) can run it. |
 
-A Vercel cron (see `vercel.json`) calls `/api/maintenance` once a day. While the database is under `PURGE_AT_MB` it does nothing. Above that, finished tournaments played more than `HISTORY_DAYS` days ago lose their match-by-match history; final scores, standings and player stats are kept forever. To check the size by hand, open `/api/maintenance?dry=1` with the master key in the `x-admin-key` header.
+A Vercel cron (see `vercel.json`) calls `/api/maintenance` once a day. While the database is under `PURGE_AT_MB` it does nothing. Above that, finished tournaments played more than `HISTORY_DAYS` days ago lose their match-by-match history; final tables and career figures are kept forever. To check the size by hand, open `/api/maintenance?dry=1` with the master key in the `x-admin-key` header.
 
 ### Removing photo backgrounds
 
@@ -123,11 +125,11 @@ The photo editor's **Remove background** button runs Google's MediaPipe person s
 
 ### Late players (Americano formats)
 
-Tick anyone arriving late on the setup screen, or tap their name under the courts during play. Their matches are held back and the other courts carry on; with exactly four players per court, one court stays empty while they are away. Tap **arrived** and the round on court is rearranged at once: an empty court is filled if its players are free. Held matches are played after the others. Partners never change.
+Choose anyone arriving late in the last setup step, or under **⋯ → Someone is late** during play. Their matches are held back and the other courts carry on; with exactly four players per court, one court stays empty while they are away. Press **(name) is here** and the round on court is rearranged at once: an empty court is filled if its players are free. Held matches are played after the others. Partners never change.
 
 ### Sharing standings
 
-"Share standings" on a live tournament (or "Share" on a saved one) gives a link to `view.html?t=<id>`: a read-only page with the standings, the courts in play and the match history, filtered by player if wanted. Add `&tv=1` for a large screen. It reads the online database and refreshes every 20 seconds, so whoever runs the tournament needs to be logged in.
+**Share** gives a link to `view.html?t=<id>`: a read-only page with the scores on court, the standings and every round. Press a name to see only that player's matches. **Show on a TV** (`&tv=1`) puts courts and table side by side, as large as the screen allows. The page reads the online database and refreshes by itself every 15 seconds (10 on a TV), so whoever runs the tournament needs to be logged in.
 
 ## Deploy to GitHub Pages (no database)
 
@@ -136,8 +138,8 @@ GitHub Pages only hosts static files, so the app runs there exactly as before: e
 ## How it works
 
 - **Offline first:** every change is saved on the device straight away (`localStorage` key `padel_saved_tournaments_v5`). `cloud.js` then uploads changes to `/api/tournaments` and downloads tournaments saved from other devices. Without a connection the app keeps working and catches up when it's back online.
-- **Conflicts:** each save says which database version it was built on. If another device saved first, the server refuses it and the app replays its own results on the newer copy. If both scored the same match, the first one saved is kept.
-- **Engine and UI are separate:** `app.js` holds all tournament logic and does not know about the layout or the network. `ui.js` handles the shell, `cloud.js` handles storage and sync, and `players.js` builds the stats page.
+- **Conflicts:** each save says which database version it was built on. If another device saved first, the server refuses it and the app replays its own results on the newer copy. If both finished the same round, the first one saved is kept. A score typed for the running round is replaced by the latest one typed.
+- **Engine and UI are separate:** `app.js` holds all tournament logic and draws nothing; after every change it sends a `padel:engine` event and the page that is open redraws itself. `ui.js` decides which page is open from the address (`#/home`, `#/new`, `#/live/<id>`, `#/tournaments`, `#/results/<id>`, `#/players`, `#/players/<name>`, `#/pairs/<name>`, `#/watch`, `#/record`), and `cloud.js` handles storage and sync.
 - **Storage limits:** if a device runs short of browser storage, finished tournaments that are already in the database are trimmed on that device and downloaded again in full when reopened.
 
 ## The database
@@ -152,6 +154,7 @@ GitHub Pages only hosts static files, so the app runs there exactly as before: e
 | `player_profiles` | player or team | nickname, playing side |
 | `deleted_tournaments` | deleted tournament | id, so devices remove only what was deleted on purpose |
 | `app_settings` | setting | live stream video links |
+| `accounts`, `sessions` | account, login | name, access, hashed password; logins that are still valid |
 
 The view `player_career_stats` adds up each player's career. Example queries for the Neon SQL editor:
 
@@ -180,35 +183,47 @@ The full schema is in `db/schema.sql`.
 | GET | `/api/health` | public | database reachable, saving enabled, key valid |
 | GET | `/api/tournaments` | public | summaries of all tournaments |
 | GET | `/api/tournaments?ids=a,b` | public | full records (up to 25) |
-| PUT | `/api/tournaments` | `x-admin-key` header | create or update a tournament |
+| PUT | `/api/tournaments` | `x-admin-key` or `x-session` header | create or update a tournament |
 | DELETE | `/api/tournaments?id=a` | master key | delete a tournament and its results |
 | GET, PUT | `/api/photos`, `/api/profiles` | public to read, key to change | player photos and details |
+| POST | `/api/auth` | public | log in, log out, change password |
+| GET, POST, PATCH, DELETE | `/api/accounts` | master | accounts of organisers |
 | GET | `/api/maintenance` | daily cron or master key | correct stored ranks, trim old match history |
 
 ## Project structure
 
 ```
-index.html              App shell (sidebar, screens, forms, sync dialog)
-style.css               Layout, theme and responsive rules
-app.js                  Tournament engine: scheduling, scoring, ranking, archive
+index.html              The frame: header, an empty section for each page, dialogs
+style.css               Colours (day and night), type, layout, phone rules
+assets/                 Fonts (Rubik, Barlow Condensed), format pictures, cup and ball; LICENSES.txt
+
+app.js                  Tournament engine: scheduling, scoring, ranking, saving
+rating.js               Standings order, names, skill rating, runs of wins
+analysis.js             Career calculations (limits at the top: minimum matches and tournaments, latest 30)
 cloud.js                Storage on the device + sync with the online database
 safe.js                 Cleans names and saved text (used by the app, shared page and server)
-players.js              Player stats screen
-analysis.js             Analysis: calculations (limits at the top: minimum matches and tournaments, latest 30)
-analysis-ui.js          Analysis: page, charts and tables
-record.js               Record a past tournament (final table entry)
-names.js                Saved-name drop-down on the name boxes
-rating.js               Skill rating and win streaks
+
+art.js                  The 3D drawings: courts, podium, trophy shelf, players' table
+kit.js                  Icons, names, dates, format names, player circles, questions and messages
+ui.js                   Addresses, header, day and night, share, delete, install
+home.js                 Home
+setup.js                New tournament, three steps
+live.js                 Live round
+tournaments.js          Tournaments list and the Results page
+board.js                Podium, table and rounds (Results and the shared page)
+players.js              Players ranking, edit player, photo editor, merge names
+profile.js              A player's or pair's page
+record.js, names.js     Add a past result, and its list of saved names
+watch.js                Watch page and stream settings (watch.html only redirects)
+account.js              Account menu, accounts, keys
+view.html, view.js      Shared page and TV view
 backup.js, xlsx.js      Excel backup
 bgremove.js             Photo background removal
-view.html, view.js      Shared read-only standings page
-watch.js, watch.html    Watch live screen (watch.html only redirects)
-assets/                 Header pictures
-ui.js                   Shell: navigation, mobile drawer, summary tiles, sync status, PWA install
-sw.js                   Service worker (offline support)
-manifest.json           PWA manifest
+sw.js, manifest.json    Offline use and installing
 api/tournaments.js      Vercel function: read/save/delete tournaments
 api/health.js           Vercel function: status check
+api/auth.js             Vercel function: log in and out
+api/accounts.js         Vercel function: accounts (master)
 api/photos.js           Vercel function: player photos
 api/profiles.js         Vercel function: nickname and playing side
 api/stream.js           Vercel function: live stream links
@@ -223,8 +238,8 @@ vercel.json             Vercel settings (no-cache for the service worker)
 ## Customising
 
 - **Icons:** replace `padel_app_icon.png` (192×192) and `padel_app_icon_512.png` (512×512) with your own artwork.
-- **Colours:** edit the CSS variables at the top of `style.css`.
-- **Cache updates:** after changing files, bump `CACHE` in `sw.js` (e.g. `padel-center-v4`) so installed copies refresh.
+- **Colours:** edit the two sets of CSS variables at the top of `style.css`, and the same colours in `art.js` for the drawings.
+- **Cache updates:** after changing files, bump `CACHE` in `sw.js` (e.g. `padel-center-v73`), and add new files to its list, so installed copies refresh.
 - **Analytics:** `index.html` includes a Google Analytics tag. Remove the `gtag` block in `<head>` or replace the ID with your own.
 
 ## Browser support

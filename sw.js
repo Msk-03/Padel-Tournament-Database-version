@@ -1,6 +1,10 @@
 // Service worker: installable + works offline (network first, cached fallback)
-const CACHE = 'padel-center-v70';
-const ASSETS = ['./', './index.html', './style.css', './safe.js', './cloud.js', './rating.js', './app.js', './players.js', './analysis.js', './analysis-ui.js', './record.js', './names.js', './xlsx.js', './bgremove.js', './backup.js', './view.html', './view.js', './ui.js', './account.js', './watch.html', './watch.js', './assets/hero.jpg', './assets/racket.jpg', './manifest.json', './padel_app_icon.png', './padel_app_icon_512.png', './padel_app_icon_maskable.png', './favicon.svg'];
+const CACHE = 'padel-center-v72';
+const SCRIPTS = 'safe art rating kit cloud app bgremove analysis players profile names record xlsx backup home setup live board tournaments watch account ui view';
+const FONTS = ['rubik-latin-wght-normal', 'rubik-latin-ext-wght-normal', 'rubik-arabic-wght-normal', 'barlow-condensed-latin-800-italic', 'barlow-condensed-latin-ext-800-italic'];
+const DRAWINGS = ['mix', 'steps', 'super', 'ladder', 'hybrid', 'rotate', 'pair', 'cup', 'ball'];
+const ASSETS = ['./', './index.html', './view.html', './watch.html', './style.css', './manifest.json', './favicon.svg', './padel_app_icon.png', './padel_app_icon_512.png', './padel_app_icon_maskable.png',
+  ...SCRIPTS.split(' ').map(n => `./${n}.js`), ...FONTS.map(n => `./assets/fonts/${n}.woff2`), ...DRAWINGS.flatMap(n => [`./assets/art/day-${n}.svg`, `./assets/art/night-${n}.svg`])];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(ASSETS.map(a => c.add(a).catch(() => {})))).then(() => self.skipWaiting()));

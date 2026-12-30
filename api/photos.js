@@ -1,4 +1,4 @@
-// /api/photos — optional player photos (small JPEGs, shown on the Player stats cards).
+// /api/photos — optional player photos (small JPEGs, shown beside the names).
 //   GET                      → every photo: [{ kind, key, data, updated_at }] (public)
 //   GET ?since=ISO-time      → only photos changed after that time (public)
 //   PUT { kind, key, data, updatedAt }  → add a photo (organiser key); replacing or removing an

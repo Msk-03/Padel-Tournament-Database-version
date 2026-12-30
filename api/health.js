@@ -1,6 +1,6 @@
 // /api/health — lets the app see whether the database is reachable, whether
 // saving is switched on, and whether the organiser key it holds is correct.
-import { getSql, json, route, writeEnabled, masterEnabled, roleOf, accountOf } from './_lib/db.js';
+import { getSql, json, route, writeEnabled, masterEnabled, roleOf, accountOf, identityUnknown } from './_lib/db.js';
 
 export default {
   fetch: route(async request => {
@@ -9,7 +9,8 @@ export default {
     try {
       const sql = await getSql();
       await sql`SELECT 1`;
-      database = true;
+      database = !identityUnknown(request);
+      if (!database) error = 'Database is not reachable.';
     } catch (err) {
       error = err.status ? err.message : 'Database is not reachable.';
       if (!err.status) console.error(err);

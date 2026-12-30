@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.0.1 – 2026-12-30
+
+- Live round on computers and tablets: the fewer courts, the bigger they are. One court is about a quarter bigger than before, two a little bigger, three the same. From four courts they get smaller, so more fit on the screen.
+- With one or two courts, "Sitting out" and Finish round stand beside the courts instead of under them.
+- What a court counts in Super Mexicano is on its own line, so the courts of a row line up.
+- Phones are unchanged.
+
+## 2.0.0 – 2026-12-30
+
+The whole interface is new, after the "PadelCenter UI and UX guide" (30 December 2026). Formats, pairing, scoring, ranking, accounts and the database work as before, and every saved tournament stays.
+
+**New look**
+- Day ("Desert clay") and night ("Night match"). The courts, podium, trophy shelf and players' table are drawn from the real numbers. Fonts are part of the app, so they also work offline.
+- Four pages: Home, Tournaments, Players and Watch. The account button holds login, stream settings, Excel backup, merging names and the database.
+
+**What moved**
+- Analysis is now on each player's page: Form, Teammates, Opponents and How it's worked out. Old links still open.
+- "Record past tournament" is now "Add a past result" under Tournaments.
+- Upcoming Americano rounds and the match history are together under Past rounds. All other columns of the table are under "Show every column".
+- Photo, nickname, side and account of a player are under Edit on that player's page.
+
+**New**
+- New tournament takes three steps: format, players (tap the names), courts and points. "Same 7 as yesterday" fills in the last group.
+- Scores are entered on the court. The first press starts level, holding a key runs, and Finish round opens when every court has a score.
+- Scores typed for the running round are saved and show at once on other devices, Watch and the shared page.
+- Pairs have their own page. The shared page shows the scores on court.
+
+**Fixed**
+- One failed database request no longer logs you out.
+- Merging two names also moves the login to the name that is kept.
+- A saved Americano showed one round too few.
+- A nickname or score being typed is no longer lost when the app syncs.
+- The start date is right when the page has been open since yesterday.
+- A tournament that ends before the first match gives nobody a title.
+- Add a past result shows every winner of a shared first place, and allows Hybrid up to 4 players a court plus 3.
+
 ## 1.17.0 – 2026-12-30
 
 - **Titles** are career totals again, and so are podiums, title and podium rate, and best finish. With a period filter they are those of that period.

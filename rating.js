@@ -1,5 +1,44 @@
-// Skill rating (0–10) and win streaks. Used by the app and the shared standings page.
-//
+// Standings order, names, skill rating (0–10) and win streaks. Used by the app and the shared standings page.
+
+// Names are shown and saved with every word capitalised: "marzouq al hassan" → "Marzouq Al Hassan",
+// "ali & omar" → "Ali & Omar", "al-noor" → "Al-Noor". The rest of each word is kept as typed.
+function titleCaseName(str) {
+    return String(str == null ? '' : str).trim().replace(/\s+/g, ' ')
+        .replace(/(^|[\s&\-'(/])(\p{Ll})/gu, (m, a, b) => a + b.toLocaleUpperCase());
+}
+
+// A match by who plays whom, whatever the order of the names: the key of its typed scores.
+function matchKey(m) { return [[m.p1, m.p2], [m.p3, m.p4]].map(side => side.filter(Boolean).sort().join('&')).sort().join('|'); }
+
+/* ---------- tournament standings order ----------
+   Every tournament table (live, results, titles, backup, shared page) is ordered by:
+   1. average actual points per match (match points at 1.0x – no rest points, no multipliers),
+   2. win % (wins ÷ matches played),
+   3. titles won before this tournament (fixed when it starts),
+   4. actual points difference (actual points won − actual points lost).
+   Beat the Box keeps its box order first. */
+function actualPts(p) { return typeof p.rawPoints === 'number' ? p.rawPoints : (p.points || 0); }
+function actualLost(p) { return typeof p.rawPointsLost === 'number' ? p.rawPointsLost : (p.pointsLost || 0); }
+function matchesPlayed(p) { return p.roundsPlayed || ((p.wins || 0) + (p.ties || 0) + (p.losses || 0)); }
+function avgActual(p) { const n = matchesPlayed(p); return n ? actualPts(p) / n : 0; }
+function winRate(p) { const n = matchesPlayed(p); return n ? (p.wins || 0) / n : 0; }
+function actualDiff(p) { return Math.round((actualPts(p) - actualLost(p)) * 10000) / 10000; }
+function standingsComparator(fmt) {
+    return (a, b) => {
+        if (fmt === 'beat-the-box' && a.currentBox && b.currentBox && a.currentBox !== b.currentBox) return a.currentBox - b.currentBox;
+        const av = avgActual(b) - avgActual(a);
+        if (Math.abs(av) > 1e-9) return av;
+        const wr = winRate(b) - winRate(a);
+        if (Math.abs(wr) > 1e-9) return wr;
+        const ti = (b.titles || 0) - (a.titles || 0);
+        if (ti) return ti;
+        const df = actualDiff(b) - actualDiff(a);
+        if (Math.abs(df) > 1e-9) return df;
+        return ((b.points || 0) - (a.points || 0)) || String(a.name).localeCompare(String(b.name));
+    };
+}
+function rankStandings(list, fmt) { return [...(list || [])].sort(standingsComparator(fmt)); }
+
 // Rating: a player's finished tournaments from the last 4 months, newest first, until 30 matches
 // are covered. Under 20 matches there is no rating. Team results count for both partners.
 //   40% win rate · 25% share of points won · 25% title rate · 10% podium rate
@@ -70,7 +109,8 @@
         for (const t of tournaments) {
             if (!t.isFinished || TEAM_FORMATS.includes(t.format) !== isTeam || !(t.date < before)) continue;
             const first = g.rankStandings(t.participants || [], t.format)[0];
-            if (first) out.set(key(first.name), (out.get(key(first.name)) || 0) + 1);
+            const played = first && (first.roundsPlayed || (first.wins || 0) + (first.ties || 0) + (first.losses || 0));
+            if (played) out.set(key(first.name), (out.get(key(first.name)) || 0) + 1);
         }
         return out;
     }

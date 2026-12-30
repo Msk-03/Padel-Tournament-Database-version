@@ -1,205 +1,120 @@
-/* Read-only standings page (view.html?t=<tournament id>). Reads the tournament from the online
-   database and refreshes every 20 seconds while the page is open, so players can follow along. */
+/* The shared page (view.html?t=<tournament id>): the standings of one tournament, for everyone with the
+   link. It reads the online database and refreshes by itself, so players can follow along.
+   &p=<name> shows one player's matches. &tv=1 is for a screen at the club: courts and table side by
+   side, as large as the screen allows. */
 (() => {
     const $ = id => document.getElementById(id);
-    const id = new URLSearchParams(location.search).get('t');
-    const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const show = n => { const v = Math.round((Number(n) || 0) * 10000) / 10000; return Math.sign(v) * Math.round(Math.abs(v) + 1e-9) || 0; };
-    const fmtName = f => String(f || '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-    const keyOf = s => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
-    const title = s => String(s || '').trim().replace(/(^|[\s&\-'(/])(\p{Ll})/gu, (m, a, b) => a + b.toLocaleUpperCase());
-    let photos = {}, lastStamp = '', timer = null, current = null;
-    // TV mode (&tv=1): courts and standings side by side, large, for a screen at the club.
-    const tv = new URLSearchParams(location.search).get('tv') === '1';
+    const K = Kit, { icon, esc, key } = K;
+    const root = $('view-root'), query = new URLSearchParams(location.search), id = query.get('t'), tv = query.get('tv') === '1';
+    let who = key(query.get('p') || ''), round = null, full = false, current = null, stamp = '', timer = null;
+    window.viewPhotos = {};
     document.body.classList.toggle('tv', tv);
-    const tvLink = $('tv-link');
-    if (tvLink) {
-        const u = new URL(location.href);
-        if (tv) u.searchParams.delete('tv'); else u.searchParams.set('tv', '1');
-        tvLink.href = u.href;
-        tvLink.textContent = tv ? 'Exit TV mode' : 'TV mode';
-        tvLink.hidden = !id;
-    }
-    let tab = new URLSearchParams(location.search).get('v') === 'history' ? 'history' : 'standings';
-    let filterKey = keyOf(new URLSearchParams(location.search).get('p') || '');   // match history: one player's / team's matches
-    const act = p => (typeof p.rawPoints === 'number' ? p.rawPoints : (p.points || 0));
-    const lost = p => (typeof p.rawPointsLost === 'number' ? p.rawPointsLost : (p.pointsLost || 0));
-    const played = p => p.roundsPlayed || ((p.wins || 0) + (p.ties || 0) + (p.losses || 0));
-    const avg = p => (played(p) ? act(p) / played(p) : 0);
-    const win = p => (played(p) ? (p.wins || 0) / played(p) : 0);
 
-    function ranked(t) {
-        // Same order as the app: average actual points per match → win % → actual difference.
-        return [...(t.participants || [])].sort((a, b) => {
-            if (t.format === 'beat-the-box' && a.currentBox && b.currentBox && a.currentBox !== b.currentBox) return a.currentBox - b.currentBox;
-            const av = avg(b) - avg(a); if (Math.abs(av) > 1e-9) return av;
-            const wr = win(b) - win(a); if (Math.abs(wr) > 1e-9) return wr;
-            if ((b.titles || 0) !== (a.titles || 0)) return (b.titles || 0) - (a.titles || 0);
-            const df = (act(b) - lost(b)) - (act(a) - lost(a)); if (Math.abs(df) > 1e-9) return df;
-            return (b.points || 0) - (a.points || 0);
-        });
+    /* ---------- one player's matches ---------- */
+    function mine(t) {
+        const team = K.isTeam(t.format), names = side => (team ? [side] : String(side).split(/\s*&\s*/)).map(key);
+        const p = K.people(t).find(x => key(x.name) === who);
+        if (!p) return '';
+        const rows = Board.listRounds(t).filter(r => r.log).flatMap(r => r.log.matches.filter(m => names(m.team1).includes(who) || names(m.team2).includes(who)).map(m => ({ r, m })));
+        return `<div id="rounds"><div class="sh"><h2>${esc(K.pair(p.name))}</h2><button type="button" class="link" data-all>Show everyone</button></div>
+            <p class="hint" style="margin-bottom:8px">${p.wins || 0} won, ${p.ties || 0} tied, ${p.losses || 0} lost. ${matchesPlayed(p) ? `${K.average(avgActual(p))} points a match.` : ''}</p>
+            ${rows.map(({ r, m }) => Board.match(t, m, 0, r).replace(/<span class="mc">[^<]*/, `<span class="mc">Round ${r.n}`)).join('') || '<p class="hint">No matches yet.</p>'}</div>`;
     }
-    function initials(name) {
-        const parts = String(name).replace(/&/g, ' ').trim().split(/\s+/).filter(Boolean);
-        return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : (parts[0] || '')[1] || '')).toUpperCase();
-    }
-    function hue(key) { let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
-    function avatar(name, kind) {
-        const k = keyOf(name), ph = photos[kind + ':' + k];
-        return ph ? `<span class="pl-avatar has-photo view-av"><img src="${ph}" alt=""></span>`
-                  : `<span class="pl-avatar view-av" style="--h:${hue(k)}">${esc(initials(name))}</span>`;
-    }
-
-    // Names on one side of a logged match ("A & B" for pairs; the team name in team formats).
-    const sideNames = (txt, team) => (team ? [String(txt)] : String(txt).split(' & '));
-
-    function historyHtml(t, team) {
-        const log = [...(t.matchHistory || [])].sort((a, b) => b.round - a.round);
-        if (!log.length) return '';
-        const people = [...(t.participants || [])].map(p => p.name).sort((a, b) => title(a).localeCompare(title(b)));
-        const who = filterKey ? people.find(n => keyOf(n) === filterKey) : null;
-        const mine = side => !!who && sideNames(side, team).some(n => keyOf(n) === filterKey);
-        let summary = '';
-        if (who) {
-            const p = (t.participants || []).find(x => keyOf(x.name) === filterKey) || {};
-            const d = show(act(p)) - show(lost(p));
-            summary = `<div class="vh-sum">
-                ${avatar(who, team ? 'team' : 'player')}<b>${esc(title(who))}</b>
-                <span><small>Played</small>${played(p)}</span><span><small>W-T-L</small>${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</span>
-                <span><small>Total pts</small>${show(act(p))}</span><span><small>Avg</small>${Rating.average(avg(p))}</span>
-                <span><small>Diff</small>${d > 0 ? '+' : ''}${d}</span></div>`;
-        }
-        const rounds = log.map(r => {
-            let matches = [...(r.matches || [])].sort((a, b) => (a.playedOn || a.court) - (b.playedOn || b.court));
-            if (who) matches = matches.filter(m => mine(m.team1) || mine(m.team2));
-            if (!matches.length) return '';
-            const inProgress = r.flow && !r.complete && !t.isFinished;
-            return `<div class="vh-round"><div class="vh-title">Round ${r.round}${inProgress ? ' · in progress' : ''}</div>
-                ${matches.map(m => {
-                    let tag = '';
-                    if (who) {
-                        const onLeft = mine(m.team1), a = onLeft ? m.score1 : m.score2, b = onLeft ? m.score2 : m.score1;
-                        tag = a > b ? '<i class="vh-res win">W</i>' : a < b ? '<i class="vh-res loss">L</i>' : '<i class="vh-res tie">T</i>';
-                    }
-                    const hl = side => (mine(side) ? ' class="vh-me"' : '');
-                    return `<div class="view-court vh-line"><span class="court-id"><small>COURT</small><b>${String(m.playedOn || m.court).padStart(2, '0')}</b></span>
-                        <span class="view-teams"><span${hl(m.team1)}>${esc(title(m.team1))}</span><em class="view-score">${m.score1} – ${m.score2}</em><span${hl(m.team2)}>${esc(title(m.team2))}</span></span>${tag}</div>`;
-                }).join('')}</div>`;
-        }).join('');
-        return `<div class="vh-head">
-            <label class="vh-filter"><span>Show</span><select id="vh-filter" aria-label="Show the matches of">
-                <option value="">All ${team ? 'teams' : 'players'}</option>
-                ${people.map(n => `<option value="${esc(keyOf(n))}"${keyOf(n) === filterKey ? ' selected' : ''}>${esc(title(n))}</option>`).join('')}
-            </select></label></div>
-            ${summary}
-            <div class="view-courts vh-list">${rounds || '<p class="helper-text">No matches yet.</p>'}</div>`;
-    }
-    function syncUrl() {
-        const u = new URL(location.href);
-        if (filterKey) u.searchParams.set('p', filterKey); else u.searchParams.delete('p');
-        if (tab === 'history') u.searchParams.set('v', 'history'); else u.searchParams.delete('v');
-        history.replaceState(null, '', u);
-    }
-    function setFilter(k) {
-        filterKey = k || '';
-        syncUrl();
-        if (current) render(current);
-    }
-    function setTab(v) {
-        tab = v;
-        syncUrl();
-        if (current) render(current);
+    /* ---------- the round being played ---------- */
+    function now(t, big) {
+        const typed = t.draft && t.draft.round === t.currentRound && t.draft.scores || {}, out = (t.sittingOutThisRound || []).filter(p => p && p.name).map(p => K.pair(p.name)), box = t.format === 'beat-the-box' ? 'Box' : 'Court';
+        const side = (a, b) => esc(K.list([a, b].filter(Boolean).map(K.pair)));
+        return `<div class="courts-now${big ? t.roundActiveMatches.length > 4 ? ' big' : ' big one' : ''}">${t.roundActiveMatches.map(m => { const d = typed[matchKey(m)] || ['–', '–']; return `<div class="k"><b class="cc">${box} ${m.courtNum}</b><div class="cl"><span>${side(m.p1, m.p2)}</span><b>${d[0]}</b></div><div class="cl"><span>${side(m.p3, m.p4)}</span><b>${d[1]}</b></div></div>`; }).join('')}</div>${out.length ? `<p class="hint" style="margin-top:16px">Sitting out: ${esc(K.list(out))}</p>` : ''}`;
     }
 
     function render(t) {
         current = t;
-        const kind = TEAM_FORMATS.includes(t.format) ? 'team' : 'player';
-        const list = ranked(t);
-        const at = Rating.places(list, t.format);
-        const champions = list.filter((p, i) => at[i] === 1);
-        const top = list.map((p, i) => ({ p, n: at[i] })).filter(e => e.n <= 3);
-        const steps = top.length === 3 ? [top[1], top[0], top[2]] : top;
-        const onCourt = !t.isFinished && (t.roundActiveMatches || []).length ? t.roundActiveMatches : [];
-        const resting = !t.isFinished ? (t.sittingOutThisRound || []) : [];
-        const team = TEAM_FORMATS.includes(t.format);
-        const side = (a, b) => team ? esc(title(a)) : `${esc(title(a))} &amp; ${esc(title(b))}`;
-        document.title = `${t.name} · standings`;
-        const runs = Rating.streaks(t.matchHistory, list.map(p => p.name), team);
-        $('view-root').innerHTML = `
-        <section class="detail-card">
-          <div class="spotlight view-hero">
-            <div class="spot-text">
-              <span class="chip chip-lime">${t.isFinished ? '🏆 COMPLETED' : `● LIVE · ROUND ${t.currentRound || 1}`}</span>
-              <h1 class="view-title">${esc(t.name)}</h1>
-              <p class="spot-meta"><svg><use href="#i-calendar"/></svg><span>${esc(t.date || '')}</span><span class="spot-sep">·</span><span class="fmt-chip">${esc(fmtName(t.format).toUpperCase())}</span></p>
-            </div>
-            ${t.isFinished ? champions.map(c => `<div class="view-champ">${avatar(c.name, kind)}<div><small>${champions.length > 1 ? 'Shared champion' : 'Champion'}</small><b>${esc(title(c.name))}</b></div></div>`).join('') : ''}
-          </div>
-          ${t.isFinished && steps.length ? `<div class="view-podium">${steps.map(({ p, n }) =>
-              `<div class="pod pod-${n}"><span class="pod-name">${esc(title(p.name))}</span><span class="pod-avg">${Rating.average(avg(p))} avg</span><b>${n}</b></div>`).join('')}</div>` : ''}
-          <div class="match-center">
-            <div class="mc-head"><h2 class="panel-title">Match center</h2>${t.isFinished ? '' : `<span class="chip chip-green">● Round ${t.currentRound || 1}</span>`}</div>
-            <div class="tabs view-tabs">
-              <button class="tab-btn${tab === 'standings' ? ' active' : ''}" data-tab="standings">Standings</button>
-              <button class="tab-btn${tab === 'history' ? ' active' : ''}" data-tab="history">Match history</button>
-            </div>
-            <div class="view-pane view-standings"${tv || tab === 'standings' ? '' : ' hidden'}>
-            <div class="table-responsive"><table class="leaderboard-table view-table">
-              <thead><tr><th>#</th><th>${team ? 'Team' : 'Player'}</th><th>Avg</th><th title="All points scored in the matches played">Total pts</th><th>Win %</th><th>Diff</th><th class="vt-wide">W-T-L</th><th class="vt-wide">Played</th></tr></thead>
-              <tbody>${list.map((p, i) => {
-                  const diff = show(act(p)) - show(lost(p));
-                  return `<tr class="${at[i] === 1 ? 'view-lead' : ''}"><td><strong>${at[i] === 1 ? '👑' : at[i]}</strong></td>
-                    <td><button class="view-name vh-pick" data-k="${esc(keyOf(p.name))}" title="Show their matches">${avatar(p.name, kind)}<strong>${esc(title(p.name))}</strong></button>${Rating.badges(p.rating, runs.get(p.name))}</td>
-                    <td><strong>${Rating.average(avg(p))}</strong></td><td>${show(act(p))}</td><td>${Math.round(win(p) * 100)}%</td><td style="color:${diff >= 0 ? 'var(--c-pos)' : 'var(--c-loss)'}">${diff > 0 ? '+' : ''}${diff}</td>
-                    <td class="vt-wide">${p.wins || 0}-${p.ties || 0}-${p.losses || 0}</td><td class="vt-wide">${p.roundsPlayed || 0}</td></tr>`;
-              }).join('')}</tbody>
-            </table></div>
-            </div>
-            <div class="view-pane view-matches"${tv || tab === 'history' ? '' : ' hidden'}>
-            ${onCourt.length ? `<h3 class="vh-title vh-now">On court now</h3>
-              <div class="view-courts">${onCourt.map(m => `<div class="view-court"><span class="court-id"><small>COURT</small><b>${String(m.courtNum).padStart(2, '0')}</b></span>
-                <span class="view-teams"><span>${side(m.p1, m.p2)}</span><em>vs</em><span>${side(m.p3, m.p4)}</span></span></div>`).join('')}</div>
-              ${resting.length ? `<p class="helper-text">Resting: ${resting.map(r => esc(title(r.name))).join(', ')}</p>` : ''}` : ''}
-            ${historyHtml(t, team)}
-            </div>
-          </div>
-        </section>`;
-        document.querySelectorAll('.view-tabs .tab-btn').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
-        const sel = $('vh-filter');
-        if (sel) sel.addEventListener('change', () => setFilter(sel.value));
-        document.querySelectorAll('.vh-pick').forEach(b => b.addEventListener('click', () => {
-            filterKey = b.dataset.k;
-            setTab('history');
-            const h = document.querySelector('.view-tabs');
-            if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }));
+        const order = rankStandings(K.people(t), t.format), at = Rating.places(order, t.format), any = order.some(p => matchesPlayed(p)), title = K.title(t), live = !t.isFinished && (t.roundActiveMatches || []).length > 0;
+        const lead = K.leaders(t).map(K.pair), won = lead.length ? `${K.list(lead)} ${t.isFinished ? (lead.length > 1 ? 'share first place' : 'wins') : lead.length > 1 ? 'share the lead' : 'leads'}.` : '';
+        document.title = `${title} · PadelCenter`;
+        const head = `<div class="res-head"><div style="min-width:0"><h1 class="h1${title.length > 14 ? ' long' : ''}">${esc(title)}</h1><p class="lead">${t.isFinished ? '' : `Round ${t.currentRound || 1}. `}${esc(won) || 'Nobody has played yet.'}</p></div>${t.isFinished ? '' : '<span class="chip2 todo live-chip">Live</span>'}</div>`;
+        const table = Board.table(t, order, at);
+        if (tv) root.innerHTML = `${head}<div class="res">${`<div>${live ? now(t, true) : any ? Board.podium(order, at, t) : ''}</div>`}<div class="res-table">${table}</div></div>`;
+        else root.innerHTML = `${head}${live ? `<h2 style="margin:26px 0 14px">On court now</h2>${now(t)}` : ''}
+            <div class="res"${full ? ' style="grid-template-columns:minmax(0,1fr)"' : ''}><div class="col" style="gap:30px${full ? ';max-width:620px' : ''}">${any ? Board.podium(order, at, t) : ''}${full ? '' : who ? mine(t) : Board.rounds(t, { round })}</div>
+            <div class="res-table">${full ? Board.wide(t, order, at) : table}<div class="hrow sb" style="margin-top:20px"><div class="legend">${full ? '' : '<span><i class="w"></i>Won</span><span><i class="t"></i>Tied</span><span><i class="l"></i>Lost</span>'}</div><button type="button" class="link" data-full>${full ? 'Show fewer columns' : 'Show every column'}</button></div></div></div>`;
+        root.querySelectorAll('.under').forEach(u => { u.hidden = tv || !matchMedia('(max-width: 759px)').matches; });
+        fit();
     }
+    // TV: the largest size at which everything still fits on the screen.
+    function fit() {
+        if (!tv) return;
+        const z = document.body.style, fits = v => { z.zoom = v; return document.querySelector('.top').offsetHeight + root.offsetHeight + $('view-foot').offsetHeight <= innerHeight / v; };
+        let low = .4, high = innerWidth / 1280;
+        if (fits(high)) return;
+        for (let i = 0; i < 9; i++) { const mid = (low + high) / 2; if (fits(mid)) low = mid; else high = mid; }
+        z.zoom = low;
+    }
+    addEventListener('resize', fit);
+    if (document.fonts) document.fonts.ready.then(fit);
 
+    function address() {
+        const u = new URL(location.href);
+        if (who) u.searchParams.set('p', who); else u.searchParams.delete('p');
+        history.replaceState(null, '', u);
+    }
+    root.addEventListener('click', e => {
+        const a = e.target.closest('[data-player]'), b = e.target.closest('button');
+        if (a && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            who = a.dataset.player; full = false; address(); render(current);
+            const r = $('rounds'); if (r && !tv) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+        if (!b || b.disabled) return;
+        const y = scrollY;
+        if ('all' in b.dataset) { who = ''; address(); render(current); }
+        if (b.dataset.round) { round = +b.dataset.round; render(current); }
+        if ('full' in b.dataset) { full = !full; render(current); }
+        scrollTo(0, y);
+    });
+
+    const say = (title, line) => { root.innerHTML = `<div class="empty"><b>${title}</b>${line}</div>`; };
     async function load() {
-        if (!id) { $('view-root').innerHTML = '<p class="pl-empty">This link is missing the tournament. Ask the organiser for a new one.</p>'; return; }
+        if (!id) return say('This link is not complete', 'Ask the organiser for a new one.');
         try {
             const res = await fetch('api/tournaments?ids=' + encodeURIComponent(id), { cache: 'no-store' });
             if (!res.ok) throw new Error(res.status);
-            const data = await res.json();
-            const t = cleanRecord((data.tournaments || [])[0]);
-            if (!t) { $('view-root').innerHTML = '<p class="pl-empty">This tournament isn’t in the online database (yet). If it has just started, try again in a minute.</p>'; schedule(30000); return; }
-            if (t.updatedAt !== lastStamp) { lastStamp = t.updatedAt; render(t); }
-            $('view-foot').textContent = (t.isFinished ? 'Final standings.' : 'Updates automatically every 20 seconds.') + ` Last change ${new Date(t.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
-            if (!t.isFinished) schedule(tv ? 10000 : 20000);
+            const t = cleanRecord(((await res.json()).tournaments || [])[0]);
+            if (!t) { stamp = ''; say('This tournament isn’t online', 'If it has just started, it shows here in a minute.'); $('view-foot').textContent = ''; return schedule(30000); }
+            if (t.updatedAt !== stamp) { stamp = t.updatedAt; const y = scrollY; render(t); scrollTo(0, y); }
+            $('view-foot').textContent = `${t.isFinished ? 'Final standings.' : 'This page updates by itself.'} Last change at ${new Date(t.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+            schedule(t.isFinished ? 300000 : tv ? 10000 : 15000);
         } catch (e) {
-            $('view-foot').textContent = 'Can’t reach the standings right now. Retrying…';
-            schedule(30000);
+            if (!current) say('The standings can’t be reached right now', 'Trying again in a moment.');
+            $('view-foot').textContent = current ? 'No connection right now. Trying again…' : '';
+            schedule(20000);
         }
     }
     function schedule(ms) { clearTimeout(timer); timer = setTimeout(() => { if (document.visibilityState === 'visible') load(); else schedule(ms); }, ms); }
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
 
-    fetch('api/photos', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
-        (d && d.photos || []).forEach(p => { if (p.data) photos[p.kind + ':' + p.key] = p.data; });
-        if (lastStamp) { lastStamp = ''; load(); }
+    /* ---------- header ---------- */
+    const theme = $('themeBtn');
+    function mode(t, keep) {
+        document.documentElement.dataset.theme = t;
+        if (keep) try { localStorage.setItem('padel_theme', t); } catch (e) {}
+        document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#060A14' : '#F0E3CB';
+        theme.setAttribute('aria-label', t === 'dark' ? 'Change to day' : 'Change to night');
+        Art.paint();
+    }
+    theme.innerHTML = icon('sun', 22, 2.2, 'ic-sun') + icon('moon', 22, 2.2, 'ic-moon');
+    theme.addEventListener('click', () => mode(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
+    mode(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+    if (id) {
+        const u = new URL(location.href);
+        if (tv) u.searchParams.delete('tv'); else u.searchParams.set('tv', '1');
+        $('tv-link').href = u.href; $('tv-link').hidden = false;
+        if (tv) $('tv-link').textContent = 'Leave TV view';
+    }
+    fetch('api/photos', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(d => {
+        (d && d.photos || []).forEach(p => { if (p.data && /^data:image\//.test(p.data)) viewPhotos[`${p.kind}:${p.key}`] = p.data; });
+        if (current) render(current);
     }).catch(() => {});
+    fetch('api/stream', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(s => { if (s && s.enabled) $('watch-link').hidden = false; }).catch(() => {});
     load();
-    fetch('api/stream', { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
-        .then(s => { const link = $('watch-link'); if (link && s && s.enabled) link.hidden = false; }).catch(() => {});
 })();

@@ -1,6 +1,6 @@
 {
   "name": "padel-tournament-center",
-  "version": "1.17.0",
+  "version": "2.0.1",
   "private": true,
   "description": "Padel tournament manager PWA with a Postgres (Neon) archive of tournaments and player stats.",
   "type": "module",
