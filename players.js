@@ -4,9 +4,18 @@
 window.Players = (() => {
     const $ = id => document.getElementById(id);
     const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
-    const ui = { from: '', to: '', kind: 'player', group: 'main', includeUnfinished: false, query: '', sort: 'rank', dir: 1, open: null };
-    // The main leaderboard only lists players with at least this many matches; "All players" lists everyone.
-    const minMatches = () => (typeof window.PLAYER_MIN_MATCHES === 'number' ? window.PLAYER_MIN_MATCHES : 30);
+    const ui = { span: 'latest', from: '', to: '', kind: 'player', group: 'main', includeUnfinished: false, query: '', sort: 'rank', dir: 1, open: null };
+    // Who is ranked, and which matches count (the same rules as the Analysis page, see analysis.js):
+    //   latest      – the main view: from 30 matches, and only the latest 30 count
+    //   all         – all time: from 30 matches, every match counts
+    //   one month   – from 2 tournaments in that month
+    //   other dates – from 30 matches in that period
+    // "All players" also lists the others, without a rank or figures (except for other dates).
+    // Titles, podiums and best finish are career totals, or those of the period when dates are chosen.
+    const minMatches = () => (typeof window.PLAYER_MIN_MATCHES === 'number' ? window.PLAYER_MIN_MATCHES : Analysis.MIN_MATCHES);
+    const lastDay = d => { const [y, m] = d.split('-').map(Number), e = new Date(y, m, 0); return `${d.slice(0, 7)}-${String(e.getDate()).padStart(2, '0')}`; };
+    const scope = () => (!ui.from && !ui.to ? ui.span : /-01$/.test(ui.from) && ui.to === lastDay(ui.from) ? 'month' : 'range');
+    const need = n => (scope() === 'month' ? `${Analysis.MIN_TOURNAMENTS}+ tournaments` : `${n}+ matches`);
 
     // Exact points for sums and ranking; whole numbers (nearest) on screen, exact value on hover.
     const exact = n => Math.round((Number(n) || 0) * 10000) / 10000;
@@ -26,13 +35,14 @@ window.Players = (() => {
     function compute() {
         const people = new Map();
         const kindsSeen = new Set();
+        const span = scope();
         for (const t of getSavedTournaments()) {
             const kind = TEAM_FORMATS.includes(t.format) ? 'team' : 'player';
             kindsSeen.add(kind);
             if (kind !== ui.kind || (!t.isFinished && !ui.includeUnfinished)) continue;
             if ((ui.from && (t.date || '') < ui.from) || (ui.to && (t.date || '9999') > ui.to)) continue;
             const order = ranked(t), seen = new Set();
-            const runs = Rating.streaks(t.matchHistory, order.map(p => p.name), kind === 'team');
+            const read = Analysis.readMatches(t).matches;
             // 1.0x points: match points with no multipliers and no rest points. Older saves without
             // rawPoints: total points minus rest awards from the match history.
             const restPts = name => (t.matchHistory || []).reduce((n, r) =>
@@ -52,30 +62,35 @@ window.Players = (() => {
                 if ((t.date || '') >= rec.lastDate) { rec.lastDate = t.date || ''; rec.name = titleCaseName(p.name); }
                 rec.events.push({
                     id: t.id, tName: t.name, date: t.date || '', format: t.format, finished: !!t.isFinished,
-                    rank: i + 1, field: order.length, points: p.points || 0, lost: p.pointsLost || 0, raw: rawOf(p), rawLost: rawLostOf(p),
-                    streak: runs.get(p.name) || 0, played: p.roundsPlayed || 0, wins: p.wins || 0, ties: p.ties || 0, losses: p.losses || 0
+                    rank: i + 1, field: order.length, won: rawOf(p), lost: rawLostOf(p), list: Analysis.matchesFor(read, p.name, kind === 'team'),
+                    played: matchesPlayed(p), wins: p.wins || 0, ties: p.ties || 0, losses: p.losses || 0
                 });
             });
         }
         const ratings = Rating.compute(getSavedTournaments()); // current rating, whatever period is shown
         const rows = [...people.values()].map(r => {
-            const sum = f => exact(r.events.reduce((n, e) => n + e[f], 0));
+            r.events.sort(Analysis.newestFirst);
+            const allPlayed = r.events.reduce((n, e) => n + e.played, 0), entered = r.events.filter(e => e.played).length;
+            const enough = span === 'month' ? entered >= Analysis.MIN_TOURNAMENTS : allPlayed >= minMatches();
+            // Latest matches: an older tournament can count for its last matches only.
+            const events = span === 'latest' && enough ? Analysis.takeLatest(r.events) : r.events;
+            const sum = f => exact(events.reduce((n, e) => n + e[f], 0));
             const wins = sum('wins'), ties = sum('ties'), losses = sum('losses'), decided = wins + ties + losses;
-            const fin = r.events.filter(e => e.finished);
-            r.events.sort((a, b) => b.date.localeCompare(a.date));
+            const fin = r.events.filter(e => e.finished);   // titles and finishes: every tournament of the period, or the whole career
             return {
-                ...r,
-                tournaments: r.events.length,
+                ...r, events, enough, finals: fin.length,
+                ranked: enough || span === 'range',
+                tournaments: r.events.length,   // tournaments and matches played in all; `counted` is what the figures use
+                played: allPlayed, counted: sum('played'), entered,
                 rating: r.kind === 'player' && ratings.has(r.key) ? ratings.get(r.key).rating : null,
-                streak: Math.max(0, ...r.events.map(e => e.streak)),
+                streak: Math.max(0, ...events.map(e => Analysis.streaks(e.list.map(m => m.result)).longest)),
                 titles: fin.filter(e => e.rank === 1).length,
                 podiums: fin.filter(e => e.rank <= 3).length,
-                played: sum('played'), wins, ties, losses,
+                wins, ties, losses,
                 winPct: decided ? (100 * wins) / decided : 0,
-                avg: sum('played') ? exact(sum('raw') / sum('played')) : 0,
-                // Career totals use actual match points (no rest points, no multipliers). Each tournament's
-                // own table still ranks by its total points.
-                points: sum('raw'), lost: sum('rawLost'), diff: show(sum('raw')) - show(sum('rawLost')),
+                avg: sum('played') ? exact(sum('won') / sum('played')) : 0,
+                // Actual match points (no rest points, no multipliers).
+                points: sum('won'), lost: sum('lost'), diff: show(sum('won')) - show(sum('lost')),
                 best: fin.length ? Math.min(...fin.map(e => e.rank)) : null
             };
         });
@@ -96,8 +111,11 @@ window.Players = (() => {
     // r.rank (rank within the current list, used for the crown) is set before any search filter.
     function sortRows(rows) {
         const k = ui.sort, d = ui.dir;
-        if (k === 'rank') return rows.sort((a, b) => d * (a.rank - b.rank));
+        // Players without a rank come last, most matches first.
+        const rest = (a, b) => (b.ranked - a.ranked) || (a.ranked ? 0 : b.played - a.played || a.name.localeCompare(b.name));
+        if (k === 'rank') return rows.sort((a, b) => rest(a, b) || d * (a.rank - b.rank));
         return rows.sort((a, b) => {
+            if (a.ranked !== b.ranked || (!a.ranked && k !== 'name')) return rest(a, b);
             if (k === 'name') return d * a.name.localeCompare(b.name);
             return (a[k] !== b[k] ? d * (a[k] - b[k]) : 0) || (a.rank - b.rank);
         });
@@ -139,22 +157,28 @@ window.Players = (() => {
         const [first, last] = nameLines(r.name);
         const crown = r.rank === 1 ? '<span class="pl-crown" title="Leader">👑</span>' : '';
         return `<article class="pl-row pl-card ${selected ? 'open' : ''} ${photoOf(r) ? 'with-photo' : ''}" data-key="${esc(r.key)}" tabindex="0" role="button" aria-expanded="${selected}">
-            ${Rating.fire(r.streak)}
+            ${r.ranked ? Rating.fire(r.streak) : ''}
             ${avatar(r)}
             <div class="pl-card-body">
                 <h3 class="pl-name">${crown}${first ? `<span class="pl-first">${esc(first)}</span> ` : ''}<strong>${esc(last)}</strong>${Rating.chip(r.rating)}${prof && prof.side ? `<span class="pl-side" title="${SIDE_LABEL[prof.side]}">${SIDE_SHORT[prof.side]}</span>` : ''}</h3>
                 ${prof && prof.nickname ? `<p class="pl-nick">“${esc(prof.nickname)}”</p>` : ''}
-                <dl class="pl-mini">
+                ${!r.ranked ? `<p class="pl-few">${fewText(r)}${titlesText(r)}</p>` : `<dl class="pl-mini">
                     <div><dt>Win %</dt><dd class="pl-win">${r.winPct.toFixed(0)}%</dd></div>
                     <div><dt>Titles</dt><dd class="pl-titles">${r.titles}</dd></div>
                     <div><dt>Diff</dt><dd>${signed(r.diff)}</dd></div>
                     <div><dt>Played</dt><dd>${r.played}</dd></div>
                     <div><dt>Avg pts</dt><dd class="pl-avg">${Rating.average(r.avg)}</dd></div>
-                </dl>
+                </dl>`}
             </div>
-            <span class="pl-num" aria-label="Position ${i + 1}">${i + 1}</span>
+            <span class="pl-num" ${r.ranked ? `aria-label="Position ${i + 1}">${i + 1}` : 'aria-hidden="true">–'}</span>
         </article>`;
     }
+
+    // Why someone has no figures yet.
+    const fewText = r => scope() === 'month'
+        ? `${r.entered === 1 ? '1 tournament' : r.entered + ' tournaments'} this month. Stats need ${Analysis.MIN_TOURNAMENTS}.`
+        : `${r.played === 1 ? '1 match' : r.played + ' matches'} so far. Stats need ${minMatches()}.`;
+    const titlesText = r => (r.titles ? ` 🏆 ${r.titles === 1 ? '1 title' : r.titles + ' titles'}` : '');
 
     function bar(label, value, pct, tone, note = '') {
         const w = Math.max(0, Math.min(100, pct));
@@ -165,23 +189,23 @@ window.Players = (() => {
     function detailHtml(r, list) {
         const prof = profileOf(r);
         const [first, last] = nameLines(r.name);
-        const fin = r.events.filter(e => e.finished).length;
-        const bestAvg = Math.max(...list.map(x => x.avg), 0.0001);
+        const fin = r.finals;
+        const bestAvg = Math.max(...list.filter(x => x.ranked).map(x => x.avg), 0.0001);
         const pointsShare = (r.points + r.lost) > 0 ? (100 * r.points) / (r.points + r.lost) : 0;
-        // Trend: win % in the most recent tournament compared with the career figure.
+        // Trend: win % in the most recent tournament compared with the figure shown.
         const last1 = r.events[0], lastDec = last1 ? last1.wins + last1.ties + last1.losses : 0;
         const lastPct = lastDec ? (100 * last1.wins) / lastDec : null;
         const trend = lastPct === null || r.events.length < 2 ? '' : lastPct > r.winPct + 0.5
-            ? '<span class="pl-trend up" title="Last tournament above career win %">▲</span>'
-            : lastPct < r.winPct - 0.5 ? '<span class="pl-trend down" title="Last tournament below career win %">▼</span>' : '';
+            ? '<span class="pl-trend up" title="Win rate of the last tournament is higher">▲</span>'
+            : lastPct < r.winPct - 0.5 ? '<span class="pl-trend down" title="Win rate of the last tournament is lower">▼</span>' : '';
         const group = ui.group === 'main' ? 'Leaderboard' : 'All players';
         return `<section class="pl-detail" aria-label="${esc(r.name)} details">
             <div class="pl-hero ${photoOf(r) ? 'with-photo' : ''}">
                 <div class="pl-photo">${avatar(r, photoOf(r) ? 'pl-avatar-lg pl-portrait' : 'pl-avatar-lg')}</div>
                 <div class="pl-hero-text">
-                    <p class="pl-eyebrow">${r.rank === 1 ? '👑 ' : ''}#${r.rank} · ${group}</p>
+                    <p class="pl-eyebrow">${r.ranked ? `${r.rank === 1 ? '👑 ' : ''}#${r.rank}` : 'Not ranked yet'} · ${group}</p>
                     <h3 class="pl-hero-name">${esc(first)}<strong>${esc(last)}</strong></h3>
-                    ${Rating.badges(r.rating, r.streak) ? `<div class="pl-hero-badges">${Rating.badges(r.rating, r.streak)}</div>` : ''}
+                    ${Rating.badges(r.rating, r.ranked ? r.streak : 0) ? `<div class="pl-hero-badges">${Rating.badges(r.rating, r.ranked ? r.streak : 0)}</div>` : ''}
                     ${prof && (prof.nickname || prof.side) ? `<p class="pl-hero-nick">${prof.nickname ? `“${esc(prof.nickname)}”` : ''}${prof.nickname && prof.side ? ' · ' : ''}${prof.side ? SIDE_LABEL[prof.side] : ''}</p>` : ''}
                     <dl class="pl-hero-stats">
                         <div><dt>Events</dt><dd>${r.tournaments}</dd></div>
@@ -192,6 +216,7 @@ window.Players = (() => {
                 </div>
                 <button class="pl-close" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
             </div>
+            ${!r.ranked ? `<p class="pl-basis">${fewText(r)}</p>` : `${scope() === 'latest' && r.counted < r.played ? `<p class="pl-basis">Win rate, points, streak and record: latest ${r.counted} of ${r.played} matches. Titles, podiums and best finish: whole career.</p>` : ''}
             <div class="pl-bars">
                 ${bar('Win rate', r.winPct.toFixed(0) + '%', r.winPct, 'a', trend)}
                 ${bar('Avg points per match', Rating.average(r.avg), (100 * r.avg) / bestAvg, 'b')}
@@ -205,7 +230,7 @@ window.Players = (() => {
                 <div><b class="l">${r.losses}</b><small>Lost</small></div>
                 <div><b>${cell(r.points)}</b><small>Actual pts</small></div>
                 <div><b>${signed(r.diff)}</b><small>Diff</small></div>
-            </div>
+            </div>`}
             <div class="pl-account" data-account-slot="${esc(r.name)}" data-kind="${esc(r.kind)}"></div>
             ${ui.editing === r.key + ':nickname' ? `
             <form class="pl-details-form" data-details-form="nickname">
@@ -240,11 +265,12 @@ window.Players = (() => {
         if (kindsSeen.size === 1 && !kindsSeen.has(ui.kind)) { ui.kind = [...kindsSeen][0]; return render(); }
         document.querySelectorAll('#pl-kind button').forEach(b => b.classList.toggle('active', b.dataset.kind === ui.kind));
 
-        const min = minMatches(), allRows = rows;
+        const min = minMatches(), allRows = rows, span = scope();
+        document.querySelector('#pl-group [data-group=main]').textContent = `Leaderboard · ${need(min)}`;
         document.querySelectorAll('#pl-group button').forEach(b => b.classList.toggle('active', b.dataset.group === ui.group));
         const unit = ui.kind === 'team' ? 'team' : 'player';
-        rows = ui.group === 'main' ? allRows.filter(r => r.played >= min) : allRows;
-        rows.slice().sort(officialOrder).forEach((r, i) => { r.rank = i + 1; });
+        rows = ui.group === 'main' ? allRows.filter(r => r.enough) : allRows;
+        rows.filter(r => r.ranked).sort(officialOrder).forEach((r, i) => { r.rank = i + 1; });
         const q = keyOf(ui.query);
         const shown = sortRows(rows.filter(r => !q || r.key.includes(q) || (profileOf(r) && keyOf(profileOf(r).nickname || '').includes(q))));
         $('pl-title').textContent = ui.group === 'main' ? 'Leaderboard' : 'All players';
@@ -253,9 +279,11 @@ window.Players = (() => {
         $('pl-merge').title = master ? 'Merge two names that are the same person' : 'Needs master access';
         $('pl-count').textContent = `${rows.length} ${unit}${rows.length === 1 ? '' : 's'}`;
         $('pl-help').textContent = (ui.group === 'main'
-            ? `${unit === 'team' ? 'Teams' : 'Players'} with ${min}+ matches`
-            : `Everyone, whatever their number of matches`)
-            + ', ranked by average points per match, then win %, then titles. Points here are actual match points (no rest points or multipliers); each tournament\u2019s own table still uses its total points. Titles count completed tournaments only. Tap a card for details.'
+            ? `${unit === 'team' ? 'Teams' : 'Players'} with ${need(min)}${span === 'month' ? ' in the month' : ''}`
+            : span === 'range' ? 'Everyone, whatever their number of matches' : `Everyone; a rank needs ${need(min)}${span === 'month' ? ' in the month' : ''}`)
+            + ', ranked by average points per match, then win %, then titles.'
+            + (span === 'latest' ? ` Figures use each ${unit}\u2019s latest ${Analysis.MAX_MATCHES} matches; “Played” and titles are career totals. For every match, choose “All time”.` : span === 'all' ? ' Every match counts.' : ' Titles are those won in the period.')
+            + ' Points are actual match points (no rest points or multipliers). Titles count completed tournaments only. Tap a card for details.'
             + (ui.from || ui.to ? ` Showing tournaments played ${periodText()}.` : '');
 
         $('pl-sorts').innerHTML = SORTS.map(([k, label]) =>
@@ -264,7 +292,7 @@ window.Players = (() => {
         const list = $('pl-body'), aside = $('pl-aside');
         if (!shown.length) {
             const msg = rows.length ? 'No one matches that search.'
-                : (allRows.length && ui.group === 'main') ? `Nobody has played ${min} matches yet. See “All players” for everyone.`
+                : (allRows.length && ui.group === 'main') ? `Nobody has ${need(min)}${span === 'month' ? ' in this month' : ' yet'}. See “All players” for everyone.`
                 : (ui.from || ui.to) ? `No tournaments were played ${periodText()}. Pick a wider period.`
                 : (ui.includeUnfinished ? 'No tournaments saved yet. Results appear here as soon as you play.'
                                         : 'No completed tournaments yet. Finish a tournament, or tick “Include unfinished”.');
@@ -552,14 +580,15 @@ window.Players = (() => {
             case '3m': return [iso(new Date(y, m - 2, 1)), iso(now)];
             case '6m': return [iso(new Date(y, m - 5, 1)), iso(now)];
             case 'this-year': return [iso(new Date(y, 0, 1)), iso(new Date(y, 11, 31))];
-            default: return ['', ''];
+            default: return ['', ''];   // latest, all
         }
     }
     function setPeriod(from, to, preset) {
         if (from && to && from > to) [from, to] = [to, from];
         ui.from = from; ui.to = to; ui.open = null;
+        ui.span = preset === 'all' ? 'all' : 'latest';
         $('pl-from').value = from; $('pl-to').value = to;
-        $('pl-range').value = preset || (from || to ? 'custom' : 'all');
+        $('pl-range').value = preset || (from || to ? 'custom' : 'latest');
         $('pl-date-clear').hidden = !(from || to);
         render();
     }
@@ -793,16 +822,18 @@ window.Players = (() => {
         window.addEventListener('padel:data-changed', render);
     }
 
-    // Career rows for the Excel backup: all time, completed tournaments, ranked like the leaderboard.
-    function careerRows(kind) {
-        const saved = { kind: ui.kind, from: ui.from, to: ui.to, inc: ui.includeUnfinished };
-        Object.assign(ui, { kind, from: '', to: '', includeUnfinished: false });
+    // Rows for the Excel backup: completed tournaments, ranked like the leaderboard, from the latest
+    // matches (span 'latest') or from every match ('all').
+    // Those without enough matches come last, without a rank.
+    function careerRows(kind, span = 'latest') {
+        const saved = { kind: ui.kind, span: ui.span, from: ui.from, to: ui.to, includeUnfinished: ui.includeUnfinished };
+        Object.assign(ui, { kind, span, from: '', to: '', includeUnfinished: false });
         try {
-            const rows = compute().rows.sort(officialOrder);
-            rows.forEach((r, i) => { r.rank = i + 1; r.profile = profileOf(r); });
+            const rows = compute().rows.sort((a, b) => (b.ranked - a.ranked) || (a.ranked ? officialOrder(a, b) : b.played - a.played || a.name.localeCompare(b.name)));
+            rows.forEach((r, i) => { r.rank = r.ranked ? i + 1 : null; r.profile = profileOf(r); });
             return rows;
         } finally {
-            Object.assign(ui, { kind: saved.kind, from: saved.from, to: saved.to, includeUnfinished: saved.inc });
+            Object.assign(ui, saved);
         }
     }
 
@@ -811,7 +842,7 @@ window.Players = (() => {
 
     function open(key) {
         ui.open = picked = key;
-        if (!compute().rows.some(r => r.key === key && r.played >= minMatches())) ui.group = 'all';
+        if (!compute().rows.some(r => r.key === key && r.enough)) ui.group = 'all';
         render();
         const card = document.querySelector('.pl-card.open');
         if (card && !wide.matches) card.scrollIntoView({ block: 'start' });

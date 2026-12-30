@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.17.0 – 2026-12-30
+
+- **Titles** are career totals again, and so are podiums, title and podium rate, and best finish. With a period filter they are those of that period.
+- **Latest 30 matches** is the main view in Player stats and Analysis. **All time** is now a choice beside it and uses every match (also from 30 matches).
+- Excel backup: Player stats and Team stats have a second sheet for all time.
+- Analysis, all-time view: teammates are ranked from 5 matches together, opponents from 3.
+- Players without enough matches for a rank still show their titles.
+
+## 1.16.0 – 2026-12-30
+
+- **Closest rival:** now the opponent with the lowest average margin of everyone the player has faced. The fixed "3 points or less" rule is gone. A dashed line shows the player's average margin against everyone.
+- **All-time stats** (Analysis, Player stats, Excel backup): a player needs 30 matches, and only the latest 30 count, titles, podiums and streaks included. An older tournament that fits only partly counts for its last matches; one saved only as a final table counts whole or not at all.
+- **Monthly stats** (Analysis, and Player stats when the period is one month): a player needs 2 tournaments in that month.
+- Teammates and opponents are ranked from 2 matches in a month, or 3 all-time. Others are listed under "Not enough matches".
+- "All players" still lists everyone. Without enough matches there is no rank and no figures, only how many matches are missing.
+- Unchanged: tournament tables, the skill rating (20 to 30 matches within 4 months) and the titles tie-break inside a tournament.
+- Fixed: the Player stats help text said each tournament's table uses total points; it uses the average.
+
 ## 1.15.0 – 2026-12-30
 
 - New **Analysis** page (side menu and phone bar) for one player at a time, all-time or for one month:

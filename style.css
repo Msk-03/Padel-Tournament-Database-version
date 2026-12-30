@@ -1122,8 +1122,8 @@ a.nav-item{text-decoration:none}
 @media (max-width:759px){ .pl-card:not(.with-photo)>.streak{top:40px} }
 
 /* ---------- analysis (analysis-ui.js) ---------- */
-:root,[data-theme=light]{--an-a:#1D4F96; --an-b:#E0732B; --an-down:#D12F52; --an-tie:#8492A8; --an-band:#E6EEF9; --an-grid:#E2E8F0}
-[data-theme=dark]{--an-a:#5B93E6; --an-b:#D9782F; --an-down:#E0566F; --an-tie:#7587A3; --an-band:#1E3158; --an-grid:#2A3A57}
+:root,[data-theme=light]{--an-a:#1D4F96; --an-b:#E0732B; --an-down:#D12F52; --an-tie:#8492A8; --an-grid:#E2E8F0}
+[data-theme=dark]{--an-a:#5B93E6; --an-b:#D9782F; --an-down:#E0566F; --an-tie:#7587A3; --an-grid:#2A3A57}
 .an-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:6px}
 .an-f{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;font-size:12px;font-weight:500;color:var(--muted)}
 .an-f select{height:42px;min-width:170px;padding-left:12px;background-color:var(--surface);background-position:calc(100% - 20px) 18px,calc(100% - 15px) 18px}
@@ -1166,7 +1166,6 @@ a.nav-item{text-decoration:none}
 .an-plot .hit:hover .cross,.an-plot .hit:focus-visible .cross{opacity:1}
 .an-plot .hit:focus-visible>rect:first-child{stroke:var(--primary);stroke-width:2}
 .an-plot .hit:hover path[class^=c-]{filter:brightness(1.12)}
-.an-plot .close-band{fill:var(--an-band)}
 .an-plot .stem{stroke-width:2;stroke:var(--an-tie)}
 .an-plot .s-W{stroke:var(--an-a)}.an-plot .s-L{stroke:var(--an-down)}
 .m-win{fill:var(--an-a)}.m-loss{fill:var(--an-down)}.m-tie{fill:var(--an-tie)}
@@ -1178,7 +1177,9 @@ a.nav-item{text-decoration:none}
 .an-legend li{display:flex;align-items:center;gap:6px}
 .an-legend i{width:12px;height:12px;border-radius:3px}
 .an-legend .k-win{border-radius:50%}.an-legend .k-tie{width:10px;height:10px;transform:rotate(45deg)}
-.an-legend .k-band{background:var(--an-band);box-shadow:inset 0 0 0 1px var(--line)}
+.an-legend .k-usual{width:0;height:14px;border-left:2px dashed var(--muted);border-radius:0}
+.an-legend .k-dot{border-radius:50%;background:var(--an-a)}
+.an-legend .k-mean{width:3px;height:14px;border-radius:1px;background:var(--ink)}
 .an-rows{display:grid;gap:10px;margin-top:14px}
 .an-row{display:grid;grid-template-columns:minmax(0,128px) minmax(0,1fr);align-items:center;gap:12px}
 .an-name{display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:3px 0;text-align:left;line-height:1.25}
@@ -1197,7 +1198,12 @@ a.nav-item{text-decoration:none}
 [data-theme=dark] .an-seg{color:#0B1220}
 .an-line i:hover,.an-seg:hover,.an-dot:hover{filter:brightness(1.12)}
 .an-strip{position:relative;height:34px;margin-right:14px;border-left:1px solid var(--an-tie);border-bottom:1px solid var(--an-grid)}
-.an-band{position:absolute;inset:0 auto 0 0;width:var(--close);background:var(--an-band)}
+.an-mean{position:absolute;top:1px;bottom:0;width:3px;border-radius:1px;background:var(--ink);transform:translateX(-50%);pointer-events:none;box-shadow:0 0 0 1px var(--surface)}
+/* the player's average against everyone, across all rows; 46px is the room kept for the values */
+.an-usual .an-bars{position:relative}
+.an-usual .an-bars::after{content:"";position:absolute;top:-10px;bottom:-10px;left:calc((100% - 46px) * var(--at) / 100);border-left:2px dashed var(--muted);pointer-events:none}
+/* values stay readable where the line passes them */
+.an-usual .an-line em{position:relative;z-index:1;margin-left:-4px;padding:0 4px;background:var(--surface)}
 .an-dot{position:absolute;top:50%;display:grid;place-items:center;width:var(--d);height:var(--d);transform:translate(-50%,-50%);border-radius:50%;background:var(--an-a);box-shadow:0 0 0 2px var(--surface);font-size:11px;font-weight:700;font-style:normal;color:#fff}
 .an-dot::after{content:"";position:absolute;inset:-7px}
 [data-theme=dark] .an-dot{color:#0B1220}
@@ -1265,9 +1271,9 @@ a.nav-item{text-decoration:none}
   .tabbar{grid-template-columns:repeat(6,1fr);gap:2px;padding:7px 6px}
   .tabbar button{font-size:10.5px}
   .an-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-  .an-f-player{grid-column:1/-1}
+  .an-f-player,.an-f-period{grid-column:1/-1}
   .an-f select,.an-f-player select{width:100%;min-width:0;height:46px;background-position:calc(100% - 20px) 20px,calc(100% - 15px) 20px}
-  .an-f .seg{display:grid;grid-template-columns:1fr 1fr;height:46px}.an-f .seg button{height:38px;padding:0 6px}
+  .an-f .seg{display:grid;grid-template-columns:repeat(3,1fr);height:46px}.an-f .seg button{height:38px;padding:0 6px}
   .an-tabs{gap:8px;justify-content:space-between}
   .an-long{display:none}.an-short{display:inline}
   .an-hero-text{flex-basis:180px}
@@ -1286,3 +1292,9 @@ a.nav-item{text-decoration:none}
 @media (forced-colors:active){.an-line i,.an-seg,.an-dot,.an-streak li,.an-legend i{forced-color-adjust:none}}
 @media (max-width:380px){.an-tabs{gap:6px}.an-tabs .tab-btn{font-size:13px;letter-spacing:-.1px}}
 @media (max-width:340px){.an-tabs .tab-btn{font-size:11.5px}}
+
+/* Player stats: someone without enough matches for a rank */
+.pl-few{margin-top:10px;font-size:13px;color:var(--muted)}
+.pl-card.open .pl-few{color:var(--spot-text)}
+.pl-basis{padding:18px 24px 0;font-size:12px;line-height:1.5;color:var(--muted)}
+.pl-basis+.pl-account{margin-top:16px}

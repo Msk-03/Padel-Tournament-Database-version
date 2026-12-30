@@ -338,6 +338,7 @@
       <div class="pl-dates" role="group" aria-label="Period">
         <svg><use href="#i-calendar"/></svg>
         <select id="pl-range" aria-label="Period">
+          <option value="latest">Latest 30 matches</option>
           <option value="all">All time</option>
           <option value="this-month">This month</option>
           <option value="last-month">Last month</option>
@@ -367,7 +368,7 @@
     <section class="screen hidden" id="analysis-screen">
       <div class="an-filters" id="an-filters" role="group" aria-label="Filters" hidden>
         <label class="an-f an-f-player"><span>Player</span><select id="an-player"></select></label>
-        <div class="an-f"><span id="an-period-label">Period</span><div class="seg" id="an-period" role="group" aria-labelledby="an-period-label"><button type="button" data-period="all">All-time</button><button type="button" data-period="month">Monthly</button></div></div>
+        <div class="an-f an-f-period"><span id="an-period-label">Period</span><div class="seg" id="an-period" role="group" aria-labelledby="an-period-label"><button type="button" data-period="latest">Latest 30</button><button type="button" data-period="all">All-time</button><button type="button" data-period="month">Monthly</button></div></div>
         <label class="an-f" id="an-month-box" hidden><span>Month</span><select id="an-month"></select></label>
         <label class="an-f" id="an-kind-box" hidden><span>Matches</span><select id="an-kind"><option value="all">All formats</option><option value="individual">Individual formats</option><option value="team">Team formats</option></select></label>
       </div>
@@ -538,8 +539,8 @@
 <script src="rating.js"></script>
 <script src="app.js"></script>
 <script src="bgremove.js"></script>
-<script src="players.js"></script>
 <script src="analysis.js"></script>
+<script src="players.js"></script>
 <script src="analysis-ui.js"></script>
 <script src="record.js"></script>
 <script src="names.js"></script>
