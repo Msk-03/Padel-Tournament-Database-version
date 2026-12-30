@@ -9,7 +9,7 @@ window.SetupPage = (() => {
     function fresh() {
         const last = getSavedTournaments().filter(t => !t.recorded).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0];
         const format = last && K.FORMATS[last.format] ? last.format : 'super-mexicano';
-        s = { format, players: [], pairs: [], half: null, courts: null, points: last && POINTS.includes(last.maxPoints) ? last.maxPoints : 16, name: null, date: null, late: new Set() };
+        s = { format, players: [], pairs: [], half: null, courts: null, points: last && POINTS.includes(last.maxPoints) ? last.maxPoints : 16, name: null, date: null };
         query = ''; everyone = false;
     }
     const team = () => K.isTeam(s.format), way = () => K.WAYS.find(w => w.solo === s.format || w.team === s.format);
@@ -118,8 +118,7 @@ window.SetupPage = (() => {
         const n = entries().length, c = courts(), f = K.format(s.format), own = s.courts && s.courts !== fills();
         const away = !!window.CloudSync && CloudSync.state.api === 'up' && !CloudSync.canWrite();
         const why = own ? `You have ${unit(n)}, ${sitting()}.` : `We picked ${c} because you have ${unit(n)}. Each court takes ${team() ? '2 pairs' : '4'}.`;
-        const rounds = s.format === 'americano' ? Math.ceil(americanoMatchCount(n) / Math.max(1, Math.min(c, Math.floor(n / 4)))) : s.format === 'team-americano' ? americanoPlan(n, c, true, false).rounds : 0;
-        const canBeLate = s.format === 'americano' || s.format === 'team-americano';
+        const rounds = s.format === 'americano' ? Pairings.roundCount(n, c) : s.format === 'team-americano' ? teamAmericanoRounds(n) : 0;
         return `<div class="new"><div class="roomy">${steps()}
             <h1 class="h1">Courts and points</h1>
             <div class="only-phone" style="justify-content:center;height:260px;overflow:hidden">${Art.img(`pair-courts:${c}`, 'width:330px;height:292px;margin:-14px 0 -6px')}</div>
@@ -130,12 +129,9 @@ window.SetupPage = (() => {
             <p class="hint" style="margin-top:22px">The two scores in a match always add up to ${s.points}.</p>
             <h3>Name and date</h3>
             <div class="wrap g16"><label class="field" style="flex:2 1 300px"><span class="sr-only">Name</span><input type="text" id="new-name" value="${esc(name())}" maxlength="80" autocomplete="off">${icon('pencil', 20)}</label><label class="field" style="flex:1 1 200px"><span class="sr-only">Date</span><input type="date" id="new-date" value="${date()}"></label></div>
-            ${canBeLate ? `<details id="new-late"${s.late.size ? ' open' : ''} style="margin-top:22px"><summary>Is someone coming late? ${icon('chevron-down', 18)}</summary>
-                <p class="hint">Tap them. Their matches wait until they arrive, and the courts carry on with everyone else.</p>
-                <div class="late-list">${entries().map(p => `<button type="button" class="mini${s.late.has(p) ? ' on' : ''}" aria-pressed="${s.late.has(p)}" data-late="${esc(p)}">${s.late.has(p) ? icon('clock', 18) : ''}${esc(K.pair(p))}</button>`).join('')}</div></details>` : ''}
             ${away ? '<p class="hint" style="margin-top:22px">You are not logged in, so this tournament stays on this device. <button type="button" class="link" data-login>Log in</button></p>' : ''}
             <p class="field-error" id="new-error" role="alert" hidden></p></div>
-            ${panel(Art.img(`pair-courts:${c}`, 'width:452px;height:400px'), 'Ready when you are', [li('layers', `${esc(f.name.replace('Standard ', ''))}, ${team() ? 'same partner all night' : 'new partner every round'}`), li('users', `${unit(n)} on ${K.plural(c, 'court')}`), li('trophy', `${s.points} points in each match`), rounds ? li('clock', `About ${K.plural(rounds, 'round')}`) : ''], '<button type="button" class="btn sec lg" data-step="2">Back</button><button type="button" class="btn pri lg grow" data-start>Start tournament</button>')}
+            ${panel(Art.img(`pair-courts:${c}`, 'width:452px;height:400px'), 'Ready when you are', [li('layers', `${esc(f.name.replace('Standard ', ''))}, ${team() ? 'same partner all night' : 'new partner every round'}`), li('users', `${unit(n)} on ${K.plural(c, 'court')}`), li('trophy', `${s.points} points in each match`), rounds ? li('clock', `${K.plural(rounds, 'round')}, played in any order`) : ''], '<button type="button" class="btn sec lg" data-step="2">Back</button><button type="button" class="btn pri lg grow" data-start>Start tournament</button>')}
             ${phoneBar(unit(n), `${K.plural(c, 'court')}, ${s.points} points`, '<button type="button" class="btn pri" data-start>Start</button>')}</div>`;
     }
 
@@ -164,7 +160,7 @@ window.SetupPage = (() => {
         // Changing between players and pairs keeps the people.
         if (!was && team()) { s.half = null; if (!s.pairs.length) s.pairs = lastPairs(s.players); }
         if (was && !team()) { if (!s.players.length) s.players = s.pairs.flatMap(p => p.split(' & ')); s.half = null; }
-        s.courts = null; s.late = new Set();
+        s.courts = null;
         render();
     }
     // Pairs these players have already formed in the latest pair tournament.
@@ -193,7 +189,7 @@ window.SetupPage = (() => {
     }
 
     async function start() {
-        const error = startTournament({ format: s.format, points: s.points, courts: courts(), name: name(), date: date(), names: entries(), late: [...s.late] });
+        const error = startTournament({ format: s.format, points: s.points, courts: courts(), name: name(), date: date(), names: entries() });
         if (error) { const e = document.getElementById('new-error'); e.textContent = error; e.hidden = false; e.scrollIntoView({ block: 'center' }); return; }
         s = null; step = 1;
         App.go('#/live');
@@ -225,7 +221,6 @@ window.SetupPage = (() => {
         if ('everyone' in d) { everyone = true; return render(); }
         if (d.courts) { s.courts = courts() + +d.courts; return render(); }
         if (d.points) { s.points = +d.points; return render(); }
-        if (d.late) { s.late.has(d.late) ? s.late.delete(d.late) : s.late.add(d.late); return render(); }
         if ('login' in d) return Account.open();
         if ('start' in d) return start();
     });

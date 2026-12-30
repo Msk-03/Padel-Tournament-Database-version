@@ -12,8 +12,10 @@ window.Board = (() => {
     function podium(order, at, t) {
         const top = order.map((p, i) => ({ p, n: at[i] })).filter(e => e.n <= 3), some = top.slice(0, 5), more = top.length - some.length;
         const art = `podium:${some.map(e => e.n).join(',')}`, { heads } = Art.get(art);
+        // A label is never wider than the distance to the next one, so long names wrap or get smaller instead of colliding.
+        const xs = heads.slice(0, some.length).map(h => h[0] / 6.9).sort((a, b) => a - b), room = Math.min(40, ...xs.slice(1).map((x, i) => x - xs[i] - 1));
         const link = e => (kind(t) === 'player' ? `<a ${to(e.p.name)}` : '<div');
-        return `<div class="pod3">${Art.img(art)}${some.map((e, i) => `${link(e)} class="pn" style="left:${(heads[i][0] / 6.9).toFixed(2)}%;top:${(heads[i][1] / 4.6).toFixed(2)}%"><b>${esc(K.pair(e.p.name))}</b><span>${K.average2(avgActual(e.p))}</span>${kind(t) === 'player' ? '</a>' : '</div>'}`).join('')}</div>${more > 0 ? `<p class="hint">${K.plural(more, 'more player')} on the same points ${more === 1 ? 'is' : 'are'} in the table.</p>` : ''}`;
+        return `<div class="pod3">${Art.img(art)}${some.map((e, i) => `${link(e)} class="pn" style="left:${(heads[i][0] / 6.9).toFixed(2)}%;top:${(heads[i][1] / 4.6).toFixed(2)}%;max-width:${room.toFixed(1)}%"><b style="--fit:${(room / .62 / Math.max(...K.pair(e.p.name).split(' ').map(w => w.length))).toFixed(2)}cqw">${esc(K.pair(e.p.name))}</b><span>${K.average2(avgActual(e.p))}</span>${kind(t) === 'player' ? '</a>' : '</div>'}`).join('')}</div>${more > 0 ? `<p class="hint">${K.plural(more, 'more player')} on the same points ${more === 1 ? 'is' : 'are'} in the table.</p>` : ''}`;
     }
 
     /* ---------- the table ---------- */
@@ -41,7 +43,7 @@ window.Board = (() => {
     function listRounds(t) {
         const log = (t.matchHistory || []).filter(r => r && (r.matches || []).length), out = new Map(log.map(r => [r.round, { n: r.round, log: r }]));
         if (!t.isFinished && !t.recorded) {
-            (t.fullPrecomputedSchedule || []).filter(r => r.round > (t.currentRound || 0)).forEach(r => { if (r.matches.length && !out.has(r.round)) out.set(r.round, { n: r.round, plan: r }); });
+            (/americano/.test(t.format) && !t.playingExtraRounds ? t.fullPrecomputedSchedule || [] : []).filter(r => r.round !== t.currentRound).forEach(r => { if (r.matches.length && !out.has(r.round)) out.set(r.round, { n: r.round, plan: r }); });
             if ((t.roundActiveMatches || []).length && !out.has(t.currentRound)) out.set(t.currentRound, { n: t.currentRound, plan: { matches: t.roundActiveMatches, byes: t.sittingOutThisRound }, now: true });
         }
         return [...out.values()].sort((a, b) => a.n - b.n);
@@ -49,7 +51,7 @@ window.Board = (() => {
     const two = text => String(text).split(/\s*&\s*/).map(esc).join('<br>');
     function match(t, m, i, r, edit) {
         const court = t.format === 'beat-the-box' ? 'Box' : 'Court', x = Number(m.mUsed) || 1;
-        const live = r.now && t.draft && t.draft.round === r.n && t.draft.scores || {}, d = r.plan && live[matchKey(m)];
+        const live = (r.now ? t.draft && t.draft.round === r.n && t.draft.scores : r.plan && t.drafts && t.drafts[r.n]) || {}, d = r.plan && live[matchKey(m)];
         const a = r.log ? m.team1 : [m.p1, m.p2].filter(Boolean).join(' & '), b = r.log ? m.team2 : [m.p3, m.p4].filter(Boolean).join(' & ');
         const s1 = r.log ? m.score1 : d ? d[0] : null, s2 = r.log ? m.score2 : d ? d[1] : null;
         const box = (v, won, n) => (edit ? `<input type="text" inputmode="numeric" maxlength="2" data-edit="${i}" data-n="${n}" value="${v}" aria-label="${court} ${m.playedOn || m.court}, points for ${esc(K.pair(n === 1 ? a : b))}">` : `<b class="${won ? 'wn' : ''}">${v === null ? '–' : v}</b>`);
@@ -57,21 +59,22 @@ window.Board = (() => {
     }
     // round: the round to show (else the last one played); editing: the round whose scores are being
     // corrected; can(n): may round n be corrected; locked: say why not.
-    function rounds(t, { round = null, editing = null, can = () => false, locked = false } = {}) {
+    function rounds(t, { round = null, editing = null, can = () => false, play = () => false, locked = false } = {}) {
         const list = listRounds(t);
         if (!list.length) return `<div class="empty">${t.historyPurgedAt ? '<b>The matches are no longer kept</b>After 60 days they can be removed to save space. The final table stays.' : t.recorded ? '<b>Only the final table was added</b>There are no matches to show for this one.' : '<b>No matches yet</b>'}</div>`;
-        const played = list.filter(r => r.log);
-        const r = list.find(x => x.n === round) || played[played.length - 1] || list[0], at = list.indexOf(r);
+        const played = list.filter(r => r.log), latest = played.length ? played.reduce((a, b) => (t.matchHistory.indexOf(b.log) > t.matchHistory.indexOf(a.log) ? b : a)).n : 0;
+        const r = list.find(x => x.n === round) || played.find(x => x.n === latest) || list[0], at = list.indexOf(r);
         const may = r.log && can(r.n), edit = editing === r.n;
         const out = r.log ? [...new Set((r.log.byesApplied || []).map(b => b.name))] : (r.plan.byes || []).filter(Boolean).map(b => b.name);
-        const type = r.log && r.log.type === 'challenge' ? 'Challenge round' : r.now ? 'On court now' : r.plan ? 'Still to come' : '';
+        const type = r.log && r.log.type === 'challenge' ? 'Challenge round' : r.now ? 'On court now' : r.plan ? 'Not played' : '';
         return `<div id="rounds"><div class="sh"><div class="hrow g12 wrap"><h2>Round ${r.n}</h2>${type ? `<span class="chip2${r.now ? '' : ' plain'}">${type}</span>` : ''}</div><div class="hrow" style="gap:10px"><button type="button" class="key xs" data-round="${at > 0 ? list[at - 1].n : ''}" aria-label="Round before"${at > 0 ? '' : ' disabled'}>${icon('chevron-left', 20)}</button><button type="button" class="key xs" data-round="${at < list.length - 1 ? list[at + 1].n : ''}" aria-label="Round after"${at < list.length - 1 ? '' : ' disabled'}>${icon('chevron-right', 20)}</button></div></div>
             ${(r.log ? r.log.matches : r.plan.matches).map((m, i) => match(t, m, i, r, edit)).join('')}
-            ${out.length ? `<p class="hint" style="margin-top:14px;font-size:15px">Sat out: ${esc(K.list(out.map(K.pair)))}</p>` : ''}
+            ${out.length ? `<p class="hint" style="margin-top:14px;font-size:15px">${r.log ? 'Sat out' : 'Sitting out'}: ${esc(K.list(out.map(K.pair)))}</p>` : ''}
             ${edit ? `<p class="err hint" id="edit-error" role="alert"></p><div class="hrow g12" style="margin-top:18px"><button type="button" class="btn sec sm" data-edit-off>Cancel</button><button type="button" class="btn pri sm" data-edit-save>Save the scores</button></div>`
                 : may ? `<button type="button" class="btn sec sm" style="margin-top:18px" data-edit-on="${r.n}">${icon('pencil', 20)}Correct the scores</button>`
+                : r.plan && !r.now && play(r.n) ? `<button type="button" class="btn pri sm" style="margin-top:18px" data-play-round="${r.n}">${icon('play', 20)}Play this round</button>`
                 : r.log && locked ? `<p class="hint hrow g8" style="margin-top:16px;font-size:15px">${icon('lock', 18)}These scores are locked: the tournament was closed for more than 15 minutes.</p>` : ''}
-            <div class="rounds" role="group" aria-label="Rounds">${list.map(x => `<button type="button" class="key r${x === r ? ' on' : x.log ? '' : ' next'}" data-round="${x.n}" aria-label="Round ${x.n}"${x === r ? ' aria-current="true"' : ''}>${x.n}</button>`).join('')}</div></div>`;
+            <div class="rounds" role="group" aria-label="Rounds">${list.map(x => `<button type="button" class="key r${x === r ? ' on' : x.log ? '' : ' next'}" data-round="${x.n}" aria-label="Round ${x.n}${x.log ? '' : ', not played yet'}"${x === r ? ' aria-current="true"' : ''}>${x.log && played.length < list.length ? icon('check', 15, 3) : ''}${x.n}</button>`).join('')}</div></div>`;
     }
 
     return { kind, podium, table, wide, rounds, listRounds, match };

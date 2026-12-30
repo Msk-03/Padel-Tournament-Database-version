@@ -15,7 +15,7 @@ window.LivePage = (() => {
         return x > 1 ? `counts ${x} times` : '';
     };
     const missing = () => roundActiveMatches.map((m, i) => (draftOf(m) ? -1 : i)).filter(i => i >= 0);
-    const lastRound = () => isAmericanoFormat() && !playingExtraRounds && currentRound >= calculateTotalAmericanoRounds();
+    const lastRound = () => openRounds().length === 1;
     const finishText = () => (lastRound() ? 'Finish tournament' : `Finish round ${currentRound}`);
     function hint() {
         const left = missing(), n = roundActiveMatches.length;
@@ -38,25 +38,34 @@ window.LivePage = (() => {
         <div class="team"><i class="near"></i><b>${esc(side(m, 1))}</b></div></section>`;
 
     function standings() {
-        const order = rankStandings(participants, format), at = Rating.places(order, format), team = isTeamFormat(), most = roundActiveMatches.length < 3 && !phone.matches ? 7 : 9;
+        const order = rankStandings(participants, format), at = Rating.places(order, format), team = isTeamFormat(), most = roundActiveMatches.length < 3 && !phone.matches ? (hasBracket() ? 5 : 7) : 9;
         return `<div class="sh" style="margin:0;height:36px"><h2>Standings now</h2>${order.length > most ? `<a class="link" href="#/results/${encodeURIComponent(tournamentId)}">See all ${order.length}</a>` : ''}</div>
             <div class="col" style="margin-top:12px">${order.slice(0, most).map((p, i) => `<${team ? 'div' : `a href="#/players/${encodeURIComponent(key(p.name))}"`} class="sr"><b class="rk">${matchesPlayed(p) ? at[i] : '–'}</b>${K.av(p.name, 34, team ? 'team' : 'player')}<b class="grow">${esc(K.pair(p.name))}</b><span class="n">${matchesPlayed(p) ? K.average2(avgActual(p)) : '–'}</span></${team ? 'div' : 'a'}>`).join('')}</div>`;
     }
-    const late = () => (lateIds.length ? `<div><b>Not here yet</b><div class="sit" style="margin-top:8px">${lateIds.map(id => `<button type="button" class="mini" data-here="${id}">${icon('check', 18, 3, 'pc')}${esc(K.pair(nameOfId(id)))} is here</button>`).join('')}</div></div>` : '');
     function sitting() {
         const out = sittingOutThisRound.filter(p => p && p.name);
         return out.length ? `<div><b>Sitting out this round</b><div class="sit" style="margin-top:8px">${out.map(p => `<span>${K.av(p.name, 28, isTeamFormat() ? 'team' : 'player')}<span>${esc(K.pair(p.name))}</span></span>`).join('')}</div></div>`
-            : lateIds.length ? '' : '<div><b>Everyone is playing this round</b></div>';
+            : '<div><b>Everyone is playing this round</b></div>';
     }
     const may = () => CloudSync.mayDeleteTournament(getSavedTournaments().find(t => t.id === tournamentId) || null);
     function menu() {
         return `<div class="menu"><button type="button" class="round" data-menu aria-haspopup="true" aria-expanded="false" aria-label="More">${icon('ellipsis')}</button>
             <div class="pop" hidden><button type="button" data-do="share">${icon('share-2')}Share the standings</button>
-            ${hasSchedule() ? `<button type="button" data-do="late">${icon('clock')}Someone is late</button>` : ''}
-            <button type="button" data-do="end"${matchHistoryLog.length ? '' : ' disabled'}>${icon('trophy')}End the tournament now</button>
             <button type="button" data-do="exit">${icon('log-out')}Save and exit</button>
             ${`<button type="button" class="warn" data-do="delete"${may() ? '' : ' hidden'}>${icon('trash-2')}Delete tournament</button>`}</div></div>`;
     }
+
+    // Americano formats: every round is ready from the start. Tap one to play it next.
+    function bracket() {
+        if (!hasBracket()) return '';
+        const open = openRounds(), done = playedRounds(), begun = startedRounds(), all = [...done, ...open].sort((a, b) => a - b);
+        const one = n => {
+            const here = n === currentRound, was = done.has(n), some = begun.includes(n);
+            return `<button type="button" class="key r${here ? ' on' : was ? ' past' : ''}" data-pick="${n}"${here ? ' aria-current="true"' : ''} aria-label="Round ${n}${here ? ', on this page' : was ? ', played. See the scores' : some ? ', scores started' : ', not played yet'}">${was ? icon('check', 15, 3) : ''}${n}${some ? '<i></i>' : ''}</button>`;
+        };
+        return `<section class="pick-round" aria-label="Rounds"><h2>Rounds</h2><div class="picks-r">${all.map(one).join('')}</div><p class="hint">${done.size} of ${all.length} played, any order</p></section>`;
+    }
+    const endButton = cls => (matchHistoryLog.length ? `<button type="button" class="btn sec sm ${cls}" data-do="end">${icon('trophy', 20)}<span>End tournament</span></button>` : '');
 
     function render() {
         if (root.hidden) return;
@@ -67,21 +76,24 @@ window.LivePage = (() => {
         drawn = signature();
         const note = roundNote();
         root.innerHTML = `<div class="live-head only-wide"><div class="hrow wrap" style="gap:4px 20px;align-items:baseline"><h1 class="h1">Round ${currentRound}</h1><p class="lead">${esc(name)}</p></div>
-                <div class="hrow g14"><div class="seg"><button type="button" class="on" aria-current="page">Scores</button><a href="#/results/${id}">Standings</a><a href="#/results/${id}/rounds">Past rounds</a></div>${menu()}</div></div>
+                <div class="hrow g14"><div class="seg"><button type="button" class="on" aria-current="page">Scores</button><a href="#/results/${id}">Standings</a><a href="#/results/${id}/rounds">${hasBracket() ? 'All rounds' : 'Past rounds'}</a></div>${endButton('')}${menu()}</div></div>
             ${note ? `<p class="hint only-wide" style="display:block;margin-top:14px">${esc(note)}</p>` : ''}
+            ${bracket()}
             <div class="live${n < 3 ? ' beside' : ''}"><div>
-                ${n ? `<div class="ctabs only-phone" role="tablist" aria-label="Courts">${n > 1 ? roundActiveMatches.map((m, i) => tab(m, i)).join('') : ''}</div>
+                <div class="ctabs only-phone" role="tablist" aria-label="Courts">${n > 1 ? roundActiveMatches.map((m, i) => tab(m, i)).join('') : ''}</div>
                     <div class="lcs n${n}${n > 3 ? ' many' : ''}${roundActiveMatches.some(extra) ? ' x' : ''}">${roundActiveMatches.map(courtHtml).join('')}</div>
-                    <div class="live-go only-phone"><button type="button" class="btn pri lg" data-main></button><p class="hint">Set one side and the other fills in to ${maxPoints}</p></div>`
-                : `<div class="empty"><b>Every match left needs ${esc(K.list(lateIds.map(id => K.pair(nameOfId(id)))))}</b>Tap the name below when they arrive, or end the tournament from the menu.</div>`}
+                    <div class="live-go only-phone"><button type="button" class="btn pri lg" data-main></button><p class="hint">Set one side and the other fills in to ${maxPoints}</p></div>
             </div><aside class="live-side">${standings()}
-                <div class="only-phone" style="margin-top:20px;gap:12px;flex-wrap:wrap"><a class="btn sec sm grow" href="#/results/${id}">Full standings</a>${menu()}</div>${note ? `<p class="hint only-phone" style="margin-top:18px">${esc(note)}</p>` : ''}</aside>
-                <div class="bar"><div class="col g14 grow">${sitting()}${late()}</div>
+                <div class="only-phone" style="margin-top:20px;gap:12px;flex-wrap:wrap"><a class="btn sec sm grow" href="#/results/${id}">Full standings</a>${menu()}${endButton('wide')}</div>${note ? `<p class="hint only-phone" style="margin-top:18px">${esc(note)}</p>` : ''}</aside>
+                <div class="bar"><div class="col g14 grow">${sitting()}</div>
                     <div class="hrow g24 only-wide"><span class="hint" data-hint role="status"></span><button type="button" class="btn pri lg" data-finish></button></div></div></div>`;
         patch();
+        // On a phone the rounds are one line that slides: bring this one into view.
+        const row = root.querySelector('.picks-r'), on = row && row.querySelector('.on');
+        if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
     }
     const tab = (m, i) => `<button type="button" class="key ct${i === court ? ' on' : ''}" role="tab" aria-selected="${i === court}" data-tab="${i}">${label(m)}${draftOf(m) ? icon('check', 16, 3) : ''}</button>`;
-    const signature = () => JSON.stringify([tournamentId, currentRound, roundActiveMatches.map(m => [matchKey(m), m.courtNum]), lateIds, sittingOutThisRound.map(p => p && p.name), participants.map(p => [p.roundsPlayed, p.rawPoints])]);
+    const signature = () => JSON.stringify([tournamentId, currentRound, roundActiveMatches.map(m => [matchKey(m), m.courtNum]), [...playedRounds()], startedRounds(), sittingOutThisRound.map(p => p && p.name), participants.map(p => [p.roundsPlayed, p.rawPoints])]);
 
     // Scores changed: update what is on screen, without disturbing the box being typed in.
     function patch() {
@@ -116,34 +128,29 @@ window.LivePage = (() => {
         scrollTo({ top: 0, behavior: 'smooth' });
         K.toast(`Round ${round} is saved. Round ${currentRound} is ready.`);
     }
+    // A round from the list: play it, or look at it when it was played already.
+    function pick(n) {
+        if (n === currentRound) return;
+        if (playedRounds().has(n)) return App.go(`#/results/${encodeURIComponent(tournamentId)}/round-${n}`);
+        closePad();
+        court = 0;
+        if (!chooseRound(n)) return;
+        const b = root.querySelector('.key.r.on');
+        if (b) b.focus({ preventScroll: true });
+    }
 
     /* ---------- the menu ---------- */
     async function act(what) {
         const id = tournamentId, name = tournamentName;
         if (what === 'share') return App.share(id);
-        if (what === 'late') return lateDialog();
         if (what === 'exit') { exitTournament(); App.go('#/home'); return K.toast('Saved. Open it again from Home or Tournaments.'); }
         if (what === 'end') {
-            const lead = K.leaders({ participants, format }).map(K.pair), typed = Object.keys(draft).length;
-            if (!await K.ask({ title: 'End the tournament now?', text: `${K.list(lead)} ${lead.length > 1 ? 'share first place' : 'wins'} with the standings as they are.${typed ? `\n\nThe scores typed for round ${currentRound} are not counted. Finish the round first if they should be.` : ''}`, yes: 'End tournament' })) return;
+            const lead = K.leaders({ participants, format }).map(K.pair), typed = [...startedRounds(), ...(Object.keys(draft).length ? [currentRound] : [])].sort((a, b) => a - b), left = openRounds().length;
+            if (!await K.ask({ title: 'End the tournament now?', text: `${K.list(lead)} ${lead.length > 1 ? 'share first place' : 'wins'} with the standings as they are.${left ? ` ${left === 1 ? 'One round is' : `${left} rounds are`} not played.` : ''}${typed.length ? `\n\nThe scores typed for ${typed.length > 1 ? 'rounds' : 'round'} ${K.list(typed)} are not counted. Finish ${typed.length > 1 ? 'those rounds' : 'the round'} first if they should be.` : ''}`, yes: 'End tournament' })) return;
             if (id === tournamentId && manualFinishTournament()) App.finished(id);
         }
         if (what === 'delete') App.remove(id, name);
     }
-    function lateDialog() {
-        const d = document.createElement('dialog');
-        d.className = 'dlg';
-        const draw = () => { d.innerHTML = `<h2 class="tt">Who isn’t here yet?</h2><button type="button" class="round dlg-x" data-close aria-label="Close">${icon('x')}</button>
-            <p class="hint">Their matches wait until they arrive, and the courts carry on with everyone else. Tap again when they are here.</p>
-            <div class="late-list">${participants.slice().sort((a, b) => a.name.localeCompare(b.name)).map(p => { const on = lateIds.includes(p.id); return `<button type="button" class="mini${on ? ' on' : ''}" aria-pressed="${on}" data-id="${p.id}">${on ? icon('clock', 18) : ''}${esc(K.pair(p.name))}</button>`; }).join('')}</div>
-            <div class="dlg-foot"><button type="button" class="btn pri" data-close>Done</button></div>`; };
-        draw();
-        d.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if ('close' in b.dataset) return d.close(); const id = +b.dataset.id; setPlayerLate(id, !lateIds.includes(id)); draw(); });
-        d.addEventListener('close', () => d.remove());
-        document.body.appendChild(d);
-        d.showModal();
-    }
-
     root.addEventListener('click', e => {
         const b = e.target.closest('button');
         if (!b || b.disabled) return;
@@ -153,7 +160,7 @@ window.LivePage = (() => {
         if (d.tab) return show(+d.tab);
         if ('finish' in d) return finish();
         if ('main' in d) return d.main !== '' ? show(+d.main) : finish();
-        if (d.here) return setPlayerLate(+d.here, false);
+        if (d.pick) return pick(+d.pick);
         if (d.step && e.detail === 0) stepBy(b);   // from the keyboard; presses are handled below
     });
     const closeMenus = () => root.querySelectorAll('.pop').forEach(p => { p.hidden = true; p.previousElementSibling.setAttribute('aria-expanded', 'false'); });

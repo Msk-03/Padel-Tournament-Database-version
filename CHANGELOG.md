@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.1.0 – 2026-12-31
+
+**Americano**
+- The whole bracket is ready as soon as the tournament is created. Tap any round to play it; the order is up to you. Scores typed for a round stay there while you look at another one. Two phones can score two different rounds.
+- New schedule: everyone partners everyone once and meets nobody more than twice as an opponent. (With 6 players one pair has to meet three times; there is no schedule without it.)
+- The late player option is gone. If someone is late, play the rounds they sit out, or any others, first.
+- A tournament that ended early can be continued with the rounds that were left.
+
+**Every format**
+- "End tournament" is now a button on the live round instead of an entry in the menu. It says how many rounds are left and which typed scores would not count.
+
+**Analysis**
+- Teammates and opponents are ranked from 2 matches, in every view (was 3 for the latest matches and up to 5 for all time).
+
+**Fixed**
+- Names of pairs ran into each other in the Beat the Box table.
+- The format page on small tablets: the cards covered the summary beside them.
+- On phones: the "…" button of a running tournament's results was cut off, and long names on the podium overlapped.
+- Several winners of one tournament ran out of their row in the list.
+- Renaming or merging a player keeps the scores typed for a round that isn't finished.
+
 ## 2.0.1 – 2026-12-30
 
 - Live round on computers and tablets: the fewer courts, the bigger they are. One court is about a quarter bigger than before, two a little bigger, three the same. From four courts they get smaller, so more fit on the screen.

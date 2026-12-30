@@ -480,8 +480,11 @@ window.Players = (() => {
         (t.fullPrecomputedSchedule || []).forEach(r => { (r.matches || []).forEach(swapMatch); (r.byes || []).forEach(x => { if (x) x.name = swap(x.name); }); });
         // Pending actions identify a match by its names (same form as matchKey in app.js).
         const swapMatchKey = k => k.split('|').map(side => (team ? [side] : side.split('&')).map(swap).sort().join('&')).sort().join('|');
+        const swapScores = o => (o ? Object.fromEntries(Object.entries(o).map(([k, v]) => [swapMatchKey(k), v])) : o);
+        if (t.draft) t.draft.scores = swapScores(t.draft.scores);
+        if (t.drafts) Object.keys(t.drafts).forEach(n => { t.drafts[n] = swapScores(t.drafts[n]); });
         (t._ops || []).forEach(op => {
-            if (op.t === 'court') op.key = swapMatchKey(op.key);
+            if (op.t === 'court' || op.t === 'score') op.key = swapMatchKey(op.key);
             if (op.t === 'round') op.keys = op.keys.map(swapMatchKey);
             if (op.t === 'edit') op.keys = op.keys.map(k => k.split('|').map(swapTeamText).join('|'));
         });

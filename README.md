@@ -22,7 +22,8 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **Live round:** scores are entered on a drawing of each court. The first press starts level, the other side fills in by itself, and holding a key runs. Finish round opens when every court has a score
 - **Scores as they are typed** go to every other device, to Watch and to the shared page
 - **Standings** ordered by average actual points per match, then win %, then titles, then points difference (Beat the Box keeps box order first). In a tournament’s own standings, equal average points share a position, first place included (1, 1, 3); all-time stats follow the listed order. Actual points are match points at 1.0x; the points "for pairing" (with rest points and multipliers) are only used to decide who meets whom
-- **Americano:** everyone partners everyone exactly once, then it ends; teams are balanced by skill rating
+- **Americano:** the whole bracket is ready at the start and rounds can be played in any order. Everyone partners everyone once and meets nobody more than twice as an opponent; teams are balanced by skill rating
+- **End tournament** is a button on the live round, for every format, from the first finished round on
 - **Skill rating (0–10)** from the last 30 matches within 4 months (20 needed): 40% win rate, 25% points share, 25% titles, 10% podiums. The best run of wins is under "Show every column"
 - **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
 - **Fair rest points** (other formats): from 1.0x scores, a resting player gets their own average points per match, or half the match points if they haven't played yet; then times the multiplier of the court their standing puts them on
@@ -30,7 +31,7 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **Tournaments:** everything is saved as you go; continue, review, share or delete it later
 - **Online database:** tournaments sync to Postgres, so every phone and laptop shows the same and nothing is lost when a browser is cleared
 - **Players:** every player and pair, ranked by average points per match, then win %, then titles. The main view uses each player's latest 30 matches; "All time" uses every match; both need 30 matches. One month needs 2 tournaments in that month. Titles, podiums and best finish are career totals, or those of the period when dates are chosen. "Everyone" also lists the others, without figures. Photos, nickname and playing side are under Edit on a player's page; two names for one person are merged from the account menu (master)
-- **A page for each player:** titles on a shelf, form by month, any two months compared, teammates (matches won together) and opponents (closest first: the lowest average margin), for the latest 30 matches, all time or one month. "How it's worked out" lists the rules
+- **A page for each player:** titles on a shelf, form by month, any two months compared, teammates (matches won together) and opponents (closest first: the lowest average margin), each ranked from 2 matches, for the latest 30 matches, all time or one month. "How it's worked out" lists the rules
 - **Add a past result:** enter the final table of a tournament played without the app; it counts for every player
 - **Watch:** two camera views from Cloudflare Stream (setup in `STREAMING.md`) beside the scores of the round being played
 - **Excel backup** of everything (master key)
@@ -123,9 +124,16 @@ A Vercel cron (see `vercel.json`) calls `/api/maintenance` once a day. While the
 
 The photo editor's **Remove background** button runs Google's MediaPipe person segmentation in the browser (Apache-2.0). The first use downloads about 10 MB from `cdn.jsdelivr.net` and `storage.googleapis.com`, which the browser then caches; the photo itself is processed on the device and never uploaded for this. Without a connection, a simpler mode removes plain, even backgrounds.
 
-### Late players (Americano formats)
+### The Americano bracket
 
-Choose anyone arriving late in the last setup step, or under **⋯ → Someone is late** during play. Their matches are held back and the other courts carry on; with exactly four players per court, one court stays empty while they are away. Press **(name) is here** and the round on court is rearranged at once: an empty court is filled if its players are free. Held matches are played after the others. Partners never change.
+Every round of an Americano is drawn when the tournament is created. The numbers above the courts are the rounds: tap any of them to play it next. Scores typed for a round stay there when you turn to another one (a dot marks it). Two people can score different rounds on two phones at the same time. The tournament finishes by itself after the last round, or earlier with **End tournament**.
+
+- Everyone partners everyone else **once** and meets nobody **more than twice** as an opponent. With 4, 5, 8, 9, 12, 13 … players everyone is met exactly twice.
+- With 6, 7, 10, 11, 14, 15 … players the number of pairs is odd, so one pair never plays together and those two play one match fewer. The average decides, so nobody gains from it.
+- With 6 players one pair has to meet three times. Every possible schedule was tried; it can't be avoided.
+- Teams are made closer in skill where that changes neither rule.
+- The schedules are kept in `pairings.js` for 4 to 32 players. On all courts they take the fewest rounds possible up to 17 players (8 players on 2 courts: 7 rounds).
+- Team Americano works the same way: all rounds are ready, partners are fixed. With more pairs than the courts can take, a pair may meet another one twice.
 
 ### Sharing standings
 
@@ -138,7 +146,7 @@ GitHub Pages only hosts static files, so the app runs there exactly as before: e
 ## How it works
 
 - **Offline first:** every change is saved on the device straight away (`localStorage` key `padel_saved_tournaments_v5`). `cloud.js` then uploads changes to `/api/tournaments` and downloads tournaments saved from other devices. Without a connection the app keeps working and catches up when it's back online.
-- **Conflicts:** each save says which database version it was built on. If another device saved first, the server refuses it and the app replays its own results on the newer copy. If both finished the same round, the first one saved is kept. A score typed for the running round is replaced by the latest one typed.
+- **Conflicts:** each save says which database version it was built on. If another device saved first, the server refuses it and the app replays its own results on the newer copy. If both finished the same round, the first one saved is kept. A score typed for a round that is not finished is replaced by the latest one typed. In an Americano each device stays on the round it has open.
 - **Engine and UI are separate:** `app.js` holds all tournament logic and draws nothing; after every change it sends a `padel:engine` event and the page that is open redraws itself. `ui.js` decides which page is open from the address (`#/home`, `#/new`, `#/live/<id>`, `#/tournaments`, `#/results/<id>`, `#/players`, `#/players/<name>`, `#/pairs/<name>`, `#/watch`, `#/record`), and `cloud.js` handles storage and sync.
 - **Storage limits:** if a device runs short of browser storage, finished tournaments that are already in the database are trimmed on that device and downloaded again in full when reopened.
 
@@ -198,8 +206,9 @@ style.css               Colours (day and night), type, layout, phone rules
 assets/                 Fonts (Rubik, Barlow Condensed), format pictures, cup and ball; LICENSES.txt
 
 app.js                  Tournament engine: scheduling, scoring, ranking, saving
+pairings.js             Americano schedules for 4 to 32 players
 rating.js               Standings order, names, skill rating, runs of wins
-analysis.js             Career calculations (limits at the top: minimum matches and tournaments, latest 30)
+analysis.js             Career calculations (limits at the top: minimum matches and tournaments, latest 30, 2 matches for teammates and opponents)
 cloud.js                Storage on the device + sync with the online database
 safe.js                 Cleans names and saved text (used by the app, shared page and server)
 

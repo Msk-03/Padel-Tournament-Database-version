@@ -17,10 +17,7 @@
     const MIN_MATCHES = 30;      // latest matches and all-time: matches a player needs
     const MAX_MATCHES = 30;      // latest matches: how many count
     const MIN_TOURNAMENTS = 2;   // one month: tournaments a player needs in that month
-    const MIN_PAIR_MONTH = 2;    // one month: matches with a teammate, or against an opponent, to be ranked
-    const MIN_PAIR_LATEST = 3;   // the same within the latest matches
-    const MIN_TOGETHER_ALL = 5;  // the same all-time: matches with a teammate ...
-    const MIN_AGAINST_ALL = 3;   // ... or against an opponent
+    const MIN_PAIR = 2;          // matches with a teammate, or against an opponent, to be ranked (any period)
     const TIME_ZONE = 'Asia/Riyadh';   // decides which month is "now", and so still in progress
 
     const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
@@ -158,8 +155,7 @@
         const enough = f.month ? tournaments >= MIN_TOURNAMENTS : matches >= MIN_MATCHES;
         return { matches, tournaments, enough, used: !enough ? [] : f.month || f.all ? rows : takeLatest([...rows].reverse()).reverse() };
     }
-    const minTogether = f => (f.month ? MIN_PAIR_MONTH : f.all ? MIN_TOGETHER_ALL : MIN_PAIR_LATEST);
-    const minAgainst = f => (f.month ? MIN_PAIR_MONTH : f.all ? MIN_AGAINST_ALL : MIN_PAIR_LATEST);
+    const minTogether = () => MIN_PAIR, minAgainst = () => MIN_PAIR;
 
     /* ---------- performance ---------- */
     // Totals and averages of one player. null when there is not enough to show, so nothing shows a false zero.
@@ -258,7 +254,7 @@
     }
 
     g.Analysis = {
-        MIN_MATCHES, MAX_MATCHES, MIN_TOURNAMENTS, MIN_PAIR_MONTH, MIN_PAIR_LATEST, MIN_TOGETHER_ALL, MIN_AGAINST_ALL, TIME_ZONE, key, minTogether, minAgainst,
+        MIN_MATCHES, MAX_MATCHES, MIN_TOURNAMENTS, MIN_PAIR, TIME_ZONE, key, minTogether, minAgainst,
         newestFirst, readMatches, matchesFor, takeLatest, collect, players, eligible, summary, months, trend, defaultComparison, compare, matchesOf, streaks, teammates, opponents, currentMonth, shiftMonth
     };
 })(globalThis);

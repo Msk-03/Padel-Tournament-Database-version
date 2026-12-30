@@ -64,6 +64,8 @@
     // than 15 minutes later, or finished). savedAt: when "Save & exit" was last pressed.
     let roundSnapshots = [];
     let editLockRound = 0;
+    // Americano rounds are played in any order, so their locks are kept as a list of rounds.
+    let lockedRounds = [];
     let savedAt = null;
     const EDIT_WINDOW_MS = 15 * 60 * 1000;
 
@@ -89,7 +91,7 @@
             maxPoints: maxPoints,
             totalCourts: totalCourts,
             currentRound: currentRound,
-            totalRoundsPlayed: Math.max(lastPlayedRound(), currentRound - 1),
+            totalRoundsPlayed: isAmericanoFormat() ? playedRounds().size : Math.max(lastPlayedRound(), currentRound - 1),
             winner: champions.join(', ') || "-",
             isFinished: isTournamentFinished,
             participants: participants,
@@ -97,6 +99,7 @@
             roundActiveMatches: roundActiveMatches,
             sittingOutThisRound: sittingOutThisRound,
             draft: Object.keys(draft).length ? { round: currentRound, scores: draft } : null,
+            drafts: Object.keys(drafts).length ? drafts : null,
             matchHistory: matchHistoryLog,
             fullPrecomputedSchedule: fullPrecomputedSchedule,
             partnerCountMatrix: partnerCountMatrix,
@@ -105,10 +108,9 @@
             lastTeamOpponentRound: lastTeamOpponentRound,
             hybridState: hybridState,
             playingExtraRounds: playingExtraRounds,
-            equalGames: equalGames,
-            lateIds: lateIds,
             roundSnapshots: roundSnapshots,
             editLockRound: editLockRound,
+            lockedRounds: lockedRounds,
             savedAt: savedAt,
             updatedAt: new Date().toISOString()
         };
@@ -126,9 +128,10 @@
         const existingIdx = list.findIndex(t => t.id === tournamentId);
         const prev = existingIdx >= 0 ? list[existingIdx] : null;
         if (prev && prev._base) record._base = prev._base;
-        // Of the scores typed for the round on court, only the latest of each match matters.
-        const all = [...(prev && prev._ops || []), ...opBuffer.splice(0)], latest = new Map(all.map((op, i) => [op.key, i]));
-        const ops = all.filter((op, i) => op.t !== 'score' || (op.round === currentRound && latest.get(op.key) === i));
+        // Of the scores typed for rounds not finished yet, only the latest of each match matters.
+        const all = [...(prev && prev._ops || []), ...opBuffer.splice(0)], latest = new Map(all.map((op, i) => [op.round + '|' + op.key, i]));
+        const played = playedRounds(), waiting = n => (hasBracket() ? !played.has(n) : n === currentRound);
+        const ops = all.filter((op, i) => op.t !== 'score' || (waiting(op.round) && latest.get(op.round + '|' + op.key) === i));
         if (ops.length && window.CloudSync && CloudSync.hasKey()) record._ops = ops.slice(-200);
         if (existingIdx >= 0) {
             list[existingIdx] = record;
@@ -144,46 +147,49 @@
         return titleCaseName(cleanText(str).replace(/^[#\d]+[\.\)\-\:\s]+\s*/, '').trim());
     }
 
-    // Equal games (Americano formats): enough rounds that everyone plays, and rests, the same number of times.
-    let equalGames = false;
-
-    // Rounds for an Americano tournament. Normal: one full rotation (n−1, or n when odd).
-    // Equal games: the fewest rounds (at least one rotation) after which everyone has played,
-    // and rested, the same number of times.
-    function americanoPlan(n, courts, isTeam, equal) {
-        const base = n % 2 === 0 ? n - 1 : n;
-        if (!equal) return { rounds: base };
-        const active = isTeam ? Math.min(courts, Math.floor(n / 2)) * 2 : Math.min(n - (n % 4), courts * 4);
-        const rests = n - active;
-        if (rests === 0) return { rounds: base, games: base, rests: 0 };
-        let r = base;
-        while ((r * rests) % n !== 0) r++;
-        return { rounds: r, games: r - (r * rests) / n, rests: (r * rests) / n };
+    /* ===================== The bracket (Americano formats) =====================
+       Every round is drawn when the tournament is created, and they can be played in any order.
+       currentRound is the round on the scoring page; `drafts` keeps the scores typed for the others. */
+    let drafts = {};        // { round: { match: [score, score] } }
+    const isAmericanoFormat = (fmt = format) => fmt === 'americano' || fmt === 'team-americano';
+    const hasBracket = () => isAmericanoFormat() && !playingExtraRounds && fullPrecomputedSchedule.length > 0;
+    const playedRounds = () => new Set(matchHistoryLog.map(r => r.round));
+    // Numbers of the rounds still to be played.
+    function openRounds() {
+        if (!hasBracket()) return [];
+        const played = playedRounds();
+        return fullPrecomputedSchedule.filter(r => r.matches.length && !played.has(r.round)).map(r => r.round).sort((a, b) => a - b);
     }
+    // Turns to another round, keeping the scores typed for the one left behind.
+    function turnTo(round) {
+        if (Object.keys(draft).length) drafts[currentRound] = draft; else delete drafts[currentRound];
+        currentRound = round;
+        draft = drafts[round] || {};
+        delete drafts[round];
+    }
+    // The scorer picks a round. false if it can't be played (already played, or no such round).
+    function chooseRound(round) {
+        if (isTournamentFinished || !openRounds().includes(round)) return false;
+        if (round === currentRound) return true;
+        turnTo(round);
+        generateRound();
+        autoSaveCurrentTournament();
+        return true;
+    }
+    // Rounds other than the one on the page that have scores typed but are not finished.
+    const startedRounds = () => Object.keys(drafts).filter(n => Object.keys(drafts[n] || {}).length).map(Number).sort((a, b) => a - b);
+
+    // Team Americano: enough rounds for every pair to meet every other once.
+    const teamAmericanoRounds = n => (n % 2 === 0 ? n - 1 : n);
 
     function calculateTotalAmericanoRounds() {
         const count = participants.length;
         if (format === 'team-americano' || format === 'americano') {
-            if (fullPrecomputedSchedule.length) return fullPrecomputedSchedule.length;
+            if (hasBracket()) return playedRounds().size + openRounds().length;
             return (count % 2 === 0) ? (count - 1) : count;
         }
         return 9999;
     }
-
-    // Equal games: pick who rests this round at random, but only from those who still need rests,
-    // and always including anyone who must rest in every remaining round, so that by the last round
-    // everyone has rested exactly `target` times. Varying the choice lets the pairings mix more.
-    function pickEqualRests(pool, k, rests, target, roundsLeftIncl) {
-        const need = x => target - rests[x.id];
-        const must = pool.filter(x => need(x) >= roundsLeftIncl);
-        const open = pool.filter(x => need(x) > 0 && need(x) < roundsLeftIncl).sort(() => Math.random() - 0.5)
-            .sort((a, b) => need(b) - need(a) + (Math.random() - 0.5) * 1.5);
-        // Players ticked as late rest first (while they're not here), as long as they still have rests to take.
-        const late = open.filter(x => scheduleRestFirst.has(x.id));
-        return [...must, ...late, ...open.filter(x => !scheduleRestFirst.has(x.id))].slice(0, k);
-    }
-    // Ids of players/teams ticked as late on the setup screen: the schedule rests them in the first rounds.
-    let scheduleRestFirst = new Set();
 
     /* Team Americano when there are more teams than courts can take: whoever has rested least rests
        next (so rests stay level), and the teams on court are paired to avoid repeat matchups. */
@@ -199,14 +205,8 @@
             let best = null, byes = null, bestCost = Infinity;
             for (let trial = 0; trial < 600 && bestCost > 0; trial++) {
                 // who rests: fewest rests so far (ties broken at random, so different trials try different teams)
-                let sitting;
-                if (equalGames) {
-                    sitting = pickEqualRests(teams, teams.length - active, rests, totalRounds * (teams.length - active) / teams.length, totalRounds - r + 1);
-                } else {
-                    const order = [...teams].sort(() => Math.random() - 0.5).sort((a, b) =>
-                        (rests[a.id] - rests[b.id]) || (scheduleRestFirst.has(b.id) - scheduleRestFirst.has(a.id)) || ((lastRest[a.id] === r - 1) - (lastRest[b.id] === r - 1)));
-                    sitting = order.slice(0, teams.length - active);
-                }
+                const sitting = [...teams].sort(() => Math.random() - 0.5).sort((a, b) =>
+                    (rests[a.id] - rests[b.id]) || ((lastRest[a.id] === r - 1) - (lastRest[b.id] === r - 1))).slice(0, teams.length - active);
                 const out = new Set(sitting.map(t => t.id));
                 const sh = teams.filter(t => !out.has(t.id)).sort(() => Math.random() - 0.5);
                 const pairs = [];
@@ -226,7 +226,7 @@
 
     /* 1. Team Americano: Deterministic Round-Robin Circle Method (ZERO repeat matchups) */
     function buildTeamAmericanoSchedule() {
-        const teams = [...participants].sort((a, b) => scheduleRestFirst.has(b.id) - scheduleRestFirst.has(a.id));
+        const teams = [...participants];
         let n = teams.length;
         let tList = [...teams];
         if (n % 2 !== 0) {
@@ -280,24 +280,8 @@
         }
     }
 
-    /* 2. Standard Americano: no player partners anyone twice. Each build is randomised, so build
-       again (up to ~1.5 s) until a schedule with no repeated partner is found; keep the best one. */
-    function scheduleRepeatCount() {
-        const seen = {};
-        let reps = 0;
-        fullPrecomputedSchedule.forEach(r => r.matches.forEach(m => {
-            [[0, 1], [2, 3]].forEach(([a, b]) => {
-                const k = [m.ids[a], m.ids[b]].sort().join('-');
-                if (seen[k]) reps++;
-                seen[k] = 1;
-            });
-        }));
-        return reps;
-    }
-    /* Americano: every player partners every other player exactly once, then the tournament ends.
-       (With 6, 7, 10, 11 … players the number of pairs is odd, so one pair can't be used and two
-       players play one match fewer.) The schedule is first built for a good mix of opponents. Teams
-       are then balanced by skill rating, only with changes that don't make that mix any worse. */
+    /* 2. Standard Americano: every player partners every other player once and meets nobody more than
+       twice as an opponent (pairings.js). Teams are balanced by skill where that changes neither. */
 
     // Skill used to balance teams: the rating, or the average of the rated players when unrated.
     function strengthOf(id) {
@@ -306,191 +290,9 @@
         const rated = participants.filter(x => typeof x.rating === 'number');
         return rated.length ? rated.reduce((n, x) => n + x.rating, 0) / rated.length : 5;
     }
-    const teamGap = ids => (ids.length === 4 ? Math.abs(strengthOf(ids[0]) + strengthOf(ids[1]) - strengthOf(ids[2]) - strengthOf(ids[3])) : 0);
-    const americanoMatchCount = n => Math.floor(n * (n - 1) / 4);
-
-    // Cheapest way to group items into twos; with an odd number, one is left over.
-    function cheapestGrouping(count, cost, skipCost) {
-        const memo = new Map();
-        const solve = (mask, canSkip) => {
-            if (!mask) return { total: 0 };
-            const id = mask * 2 + (canSkip ? 1 : 0);
-            if (memo.has(id)) return memo.get(id);
-            let i = 0;
-            while (!(mask & (1 << i))) i++;
-            const rest = mask & ~(1 << i);
-            let best = null;
-            if (canSkip) best = { total: skipCost(i) + solve(rest, false).total, i, j: -1, next: rest, skip: false };
-            for (let j = i + 1; j < count; j++) {
-                if (!(rest & (1 << j))) continue;
-                const sub = solve(rest & ~(1 << j), canSkip);
-                const total = cost(i, j) + sub.total;
-                if (!best || total < best.total) best = { total, i, j, next: rest & ~(1 << j), skip: canSkip };
-            }
-            if (!best) best = { total: Infinity };
-            memo.set(id, best);
-            return best;
-        };
-        const groups = [];
-        let left = -1, step = solve((1 << count) - 1, count % 2 === 1);
-        const total = step.total;
-        while (step.i !== undefined) {
-            if (step.j < 0) left = step.i; else groups.push([step.i, step.j]);
-            step = solve(step.next, step.skip);
-        }
-        return { groups, left, total };
-    }
-
-    // One complete rotation as a list of blocks (matches that can be played at the same time).
-    function rotationAttempt(ids) {
-        const order = [...ids].sort(() => Math.random() - 0.5);
-        if (order.length % 2) order.push(null);
-        const n = order.length, fixed = order[n - 1];
-        const opp = new Map();
-        const faced = (a, b) => opp.get(fpk(a, b)) || 0;
-        // Facing someone twice is normal in a full rotation; a third time is strongly avoided.
-        const oppCost = c => (c === 0 ? 0 : c === 1 ? 3 : 30 * (c - 1));
-        const matchCost = (x, y) => x.reduce((t, a) => t + y.reduce((u, b) => u + oppCost(faced(a, b)), 0), 0) + Math.random();
-        const blocks = [], spare = [], spareCount = new Map();
-        const add = (x, y) => { x.forEach(a => y.forEach(b => opp.set(fpk(a, b), faced(a, b) + 1))); return [...x, ...y]; };
-        const rounds = [...Array(n - 1).keys()].sort(() => Math.random() - 0.5);
-        for (const r of rounds) {
-            const pairs = [[order[r], fixed]];
-            for (let k = 1; k < n / 2; k++) pairs.push([order[(r + k) % (n - 1)], order[(r - k + n - 1) % (n - 1)]]);
-            const real = pairs.filter(p => p[0] !== null && p[1] !== null);
-            const costs = real.map(x => real.map(y => (x === y ? 0 : matchCost(x, y))));
-            const g = cheapestGrouping(real.length, (i, j) => costs[i][j],
-                i => 1000 * real[i].reduce((t, id) => t + (spareCount.get(id) || 0), 0) + Math.random());
-            blocks.push(g.groups.map(([i, j]) => add(real[i], real[j])));
-            if (g.left >= 0) { spare.push(real[g.left]); real[g.left].forEach(id => spareCount.set(id, (spareCount.get(id) || 0) + 1)); }
-        }
-        // Pairs left over from each round make up the remaining matches.
-        const want = Math.floor(spare.length / 2);
-        let extra = null;
-        for (let t = 0; t < 200 && !extra; t++) {
-            const pool = [...spare].sort(() => Math.random() - 0.5), got = [];
-            while (pool.length > 1) {
-                const x = pool.shift();
-                let best = -1, bc = Infinity;
-                pool.forEach((y, i) => { if (!y.some(id => x.includes(id))) { const c = matchCost(x, y); if (c < bc) { bc = c; best = i; } } });
-                if (best >= 0) got.push([x, pool.splice(best, 1)[0], bc]);
-            }
-            if (got.length === want) extra = got;
-        }
-        if (!extra) return null;
-        extra.forEach(([x, y]) => blocks.push([add(x, y)]));
-        return { blocks };
-    }
-
-    // How uneven the opponent mix is (lower is better): spread of the times two players meet, the
-    // pairs who never meet, and the most any two meet.
-    function opponentMix(blocks) {
-        const count = new Map();
-        blocks.forEach(b => b.forEach(m => opponentPairs(m).forEach(k => count.set(k, (count.get(k) || 0) + 1))));
-        const n = participants.length, values = [...count.values()];
-        const never = n * (n - 1) / 2 - values.length;
-        return { spread: values.reduce((t, c) => t + (c - 2) ** 2, 0) + never * 4, never, max: Math.max(0, ...values) };
-    }
-
-    /* Make the teams in each match closer in skill without worsening the opponent mix. Two kinds of
-       change, neither of which touches who partners whom how often: two players swap places in the
-       whole schedule (the mix stays identical), or two matches in a block trade a pair (kept only if
-       the mix is no worse than before balancing). */
-    function balanceRotation(blocks) {
-        const strength = new Map(participants.map(p => [p.id, strengthOf(p.id)]));
-        const gap2 = m => (strength.get(m[0]) + strength.get(m[1]) - strength.get(m[2]) - strength.get(m[3])) ** 2;
-        const matches = blocks.flat();
-        let total = matches.reduce((t, m) => t + gap2(m), 0);
-        if (total < 1e-9) return;
-        const base = opponentMix(blocks);
-        const count = new Map();
-        const bump = (m, d) => opponentPairs(m).forEach(k => count.set(k, (count.get(k) || 0) + d));
-        matches.forEach(m => bump(m, 1));
-        const n = participants.length, ids = participants.map(p => p.id);
-        const multi = blocks.filter(b => b.length > 1);
-        let spread = base.spread, never = base.never;
-        const t0 = Date.now();
-        for (let step = 0; step < 200000 && (step % 256 || Date.now() - t0 < 500); step++) {
-            if (step % 2 || !multi.length) {
-                const a = ids[Math.floor(Math.random() * n)], b = ids[Math.floor(Math.random() * n)];
-                if (a === b) continue;
-                const swap = x => (x === a ? b : x === b ? a : x);
-                let next = 0;
-                for (const m of matches) next += gap2(m.map(swap));
-                if (next < total - 1e-9) {
-                    total = next;
-                    matches.forEach(m => m.forEach((x, i) => { m[i] = swap(x); }));
-                    count.clear(); matches.forEach(m => bump(m, 1));
-                }
-                continue;
-            }
-            const block = multi[Math.floor(Math.random() * multi.length)];
-            const i = Math.floor(Math.random() * block.length), j = (i + 1 + Math.floor(Math.random() * (block.length - 1))) % block.length;
-            const x = block[i], y = block[j], flip = Math.random() < 0.5;
-            const u = [x[0], x[1], ...(flip ? [y[0], y[1]] : [y[2], y[3]])], v = [x[2], x[3], ...(flip ? [y[2], y[3]] : [y[0], y[1]])];
-            const gain = gap2(x) + gap2(y) - gap2(u) - gap2(v);
-            if (gain <= 1e-9) continue;
-            // the effect of the trade on the opponent mix
-            const delta = new Map();
-            const note = (m, d) => opponentPairs(m).forEach(k => delta.set(k, (delta.get(k) || 0) + d));
-            note(x, -1); note(y, -1); note(u, 1); note(v, 1);
-            let s2 = spread, nv = never, tooMany = false;
-            delta.forEach((d, k) => {
-                if (!d) return;
-                const c = count.get(k) || 0, e = c + d;
-                const cost = q => (q === 0 ? 8 : (q - 2) ** 2); // never meeting: (0-2)² + 4
-                s2 += cost(e) - cost(c);
-                nv += (e === 0) - (c === 0);
-                if (e > base.max) tooMany = true;
-            });
-            if (tooMany || s2 > base.spread || nv > base.never) continue;
-            bump(x, -1); bump(y, -1); bump(u, 1); bump(v, 1);
-            x.splice(0, 4, ...u); y.splice(0, 4, ...v);
-            spread = s2; never = nv; total -= gain;
-        }
-    }
-
-    // Put the matches into rounds of at most `courts` matches, in as few rounds as found.
-    function packRounds(blocks, courts) {
-        const chunked = [];
-        blocks.forEach(b => { for (let i = 0; i < b.length; i += courts) chunked.push(b.slice(i, i + courts)); });
-        const all = blocks.flat();
-        const ideal = Math.ceil(all.length / courts);
-        let best = chunked.filter(b => b.length);
-        const t0 = Date.now();
-        for (let attempt = 0; attempt < 5000 && best.length > ideal && Date.now() - t0 < 700; attempt++) {
-            const pool = [...all], rem = new Map(), last = new Map(), rounds = [];
-            pool.forEach(m => m.forEach(id => rem.set(id, (rem.get(id) || 0) + 1)));
-            while (pool.length) {
-                const scored = pool.map(m => [m.reduce((t, id) => t + rem.get(id) * 10 + (rounds.length - (last.has(id) ? last.get(id) : -1)) * 3
-                    - (scheduleRestFirst.has(id) ? 8 : 0), 0) + Math.random() * (attempt % 5) * 12, m]).sort((a, b) => b[0] - a[0]);
-                const used = new Set(), round = [];
-                for (const [, m] of scored) {
-                    if (round.length === courts || m.some(id => used.has(id))) continue;
-                    round.push(m); m.forEach(id => used.add(id));
-                }
-                round.forEach(m => { pool.splice(pool.indexOf(m), 1); m.forEach(id => { rem.set(id, rem.get(id) - 1); last.set(id, rounds.length); }); });
-                rounds.push(round);
-            }
-            if (rounds.length < best.length) best = rounds;
-        }
-        return best;
-    }
-
     function buildStandardAmericanoSchedule() {
-        const ids = participants.map(p => p.id);
-        const courts = Math.min(totalCourts, Math.floor(ids.length / 4));
-        let best = null, bestScore = Infinity;
-        const t0 = Date.now();
-        for (let attempt = 0; attempt < 400 && (!best || Date.now() - t0 < 600); attempt++) {
-            const plan = rotationAttempt(ids);
-            if (!plan) continue;
-            const mix = opponentMix(plan.blocks), score = mix.spread + mix.max * 10;
-            if (score < bestScore) { bestScore = score; best = plan; }
-        }
-        balanceRotation(best.blocks);
         const byId = new Map(participants.map(p => [p.id, p]));
-        fullPrecomputedSchedule = packRounds(best.blocks, courts).map((round, r) => {
+        fullPrecomputedSchedule = Pairings.draw(participants.map(p => p.id), totalCourts, strengthOf).map((round, r) => {
             const playing = new Set(round.flat());
             return {
                 round: r + 1,
@@ -500,127 +302,27 @@
         });
     }
 
-    /* ===================== Late players (Americano formats) =====================
-       Matches are only reordered, never changed, so partners never repeat. Each match remembers the
-       round it was drawn for (g). A match with a late player is held back and the other courts play.
-       Held matches are played after the rest, or sooner where a court is empty and its players are
-       free. Every "late" or "arrived" tap rearranges the round on court at once. */
-    let lateIds = [];       // participant ids not here yet
-
-    const isAmericanoFormat = (fmt = format) => fmt === 'americano' || fmt === 'team-americano';
-    const matchIds = m => (m.ids && m.ids.length ? m.ids : [m.team1Id, m.team2Id]).filter(x => x !== undefined && x !== null);
-    const nameOfId = id => { const p = participants.find(x => x.id === id); return p ? p.name : '?'; };
-    const fpk = (a, b) => (a < b ? a + '-' + b : b + '-' + a);
-    const opponentPairs = ids => (ids.length === 4 ? [[0, 2], [0, 3], [1, 2], [1, 3]].map(([a, b]) => fpk(ids[a], ids[b])) : []);
-    const needsLate = m => matchIds(m).some(id => lateIds.includes(id));
-    const hasSchedule = () => isAmericanoFormat() && !playingExtraRounds && fullPrecomputedSchedule.length >= currentRound;
-
-    // Rearrange everything not yet scored, from the round on court onwards.
-    function planRounds() {
-        if (!hasSchedule()) return;
-        const start = currentRound - 1;
-        const ahead = fullPrecomputedSchedule.slice(start);
-        ahead.forEach((r, i) => r.matches.forEach(m => { if (m.g === undefined) m.g = currentRound + i; }));
-        // nothing late or moved: the schedule stands as drawn
-        if (!lateIds.length && ahead.every((r, i) => r.matches.every(m => m.g === currentRound + i))) return;
-
-        const onCourt = [];   // stays as it is: at most one match per court, nobody twice
-        const seated = new Set();
-        for (const m of ahead[0].matches) {
-            if (needsLate(m) || onCourt.length >= totalCourts || matchIds(m).some(id => seated.has(id))) continue;
-            onCourt.push(m);
-            matchIds(m).forEach(id => seated.add(id));
-        }
-        const order = (a, b) => (a.g < currentRound) - (b.g < currentRound) || a.g - b.g;
-        let pool = ahead.flatMap(r => r.matches).filter(m => !onCourt.includes(m)).sort(order);
-        const rounds = [];
-
-        // Add matches from `from` to a round while there is a free court and nobody plays twice.
-        const fill = (round, from) => {
-            const busy = new Set(round.flatMap(matchIds));
-            for (const m of from) {
-                if (round.length >= totalCourts) break;
-                if (round.includes(m) || matchIds(m).some(id => busy.has(id))) continue;
-                round.push(m);
-                matchIds(m).forEach(id => busy.add(id));
-            }
-        };
-        const take = round => { pool = pool.filter(m => !round.includes(m)); rounds.push(round); };
-
-        // The round on court keeps its matches; empty courts are filled at once.
-        const current = [...onCourt];
-        fill(current, pool.filter(m => !needsLate(m)));
-        take(current);
-        // Later rounds: everything that can be played without the late players, then the rest.
-        for (const waiting of [false, true]) {
-            for (;;) {
-                const open = pool.filter(m => needsLate(m) === waiting);
-                if (!open.length) break;
-                const round = [];
-                fill(round, open);
-                take(round);
-            }
-        }
-
-        // Matches stay on their court; the others take the free court numbers.
-        const used = new Set(onCourt.map(m => m.courtNum));
-        let c = 1;
-        current.filter(m => !onCourt.includes(m)).forEach(m => { while (used.has(c)) c++; m.courtNum = c; used.add(c); });
-        current.sort((a, b) => a.courtNum - b.courtNum);
-        rounds.slice(1).forEach(r => r.forEach((m, i) => { m.courtNum = i + 1; }));
-
-        fullPrecomputedSchedule = fullPrecomputedSchedule.slice(0, start).concat(rounds.map((matches, i) => {
-            const playing = new Set(matches.flatMap(matchIds));
-            return { round: currentRound + i, matches, byes: participants.filter(p => !playing.has(p.id) && !lateIds.includes(p.id)) };
-        }));
-    }
-
-    // Mark a player (or team) late, or arrived. The round on court is rearranged immediately.
-    // Scores already typed stay with their match.
-    function setPlayerLate(id, late) {
-        if (isTournamentFinished || !hasSchedule() || late === lateIds.includes(id)) return;
-        lateIds = late ? [...lateIds, id] : lateIds.filter(x => x !== id);
-        logOp({ t: 'late', id, late });
-        planRounds();
-        generateRound();
-        autoSaveCurrentTournament();
-    }
-
-    // A round played on another copy, before this one's courts were rearranged: those matches were
-    // played, so put them in the round on court. false if any of them has already been scored.
-    function seatPlayed(keys) {
-        const start = currentRound - 1;
-        const pending = fullPrecomputedSchedule.slice(start).flatMap(r => r.matches);
-        const played = keys.map(k => pending.find(m => matchKey(m) === k));
-        if (!played.length || played.some(m => !m)) return false;
-        const displaced = fullPrecomputedSchedule[start].matches.filter(m => !played.includes(m));
-        const later = fullPrecomputedSchedule.slice(start + 1).map(r => ({ ...r, matches: r.matches.filter(m => !played.includes(m)) }));
-        if (displaced.length) later.unshift({ round: 0, matches: displaced, byes: [] });
-        const playing = new Set(played.flatMap(matchIds));
-        const now = { round: currentRound, matches: played, byes: participants.filter(p => !playing.has(p.id) && !lateIds.includes(p.id)) };
-        played.forEach((m, i) => { m.courtNum = i + 1; });
-        fullPrecomputedSchedule = fullPrecomputedSchedule.slice(0, start)
-            .concat([now], later.filter(r => r.matches.length).map((r, i) => ({ ...r, round: currentRound + 1 + i })));
-        roundActiveMatches = now.matches;
-        sittingOutThisRound = now.byes;
-        return true;
-    }
-
     // A tournament saved in the old court-by-court mode carries on in rounds.
     function convertCourtByCourt(t) {
         const left = t.flowQueue.filter(m => m.status !== 'done').sort((a, b) => (a.status !== 'playing') - (b.status !== 'playing'));
-        const last = (t.matchHistory || []).reduce((n, r) => Math.max(n, r.round || 0), 0);
-        const rounds = Array.from({ length: last }, (_, i) => ({ round: i + 1, matches: [], byes: [] }));
-        rounds.push({ round: last + 1, byes: [], matches: left.map((m, i) => ({
-            courtNum: (i % totalCourts) + 1, p1: m.p1, p2: m.p2, p3: m.p3, p4: m.p4, ids: m.ids, team1Id: m.team1Id, team2Id: m.team2Id,
-            g: last + 1 + Math.floor(i / totalCourts)
-        })) });
-        fullPrecomputedSchedule = rounds;
-        currentRound = last + 1;
-        planRounds();
+        const who = m => (m.ids && m.ids.length ? m.ids : [m.team1Id, m.team2Id]);
+        let round = (t.matchHistory || []).reduce((n, r) => Math.max(n, r.round || 0), 0);
+        fullPrecomputedSchedule = [];
+        while (left.length) {
+            const busy = new Set(), matches = [];
+            for (let i = 0; i < left.length && matches.length < totalCourts;) {
+                const m = left[i];
+                if (who(m).some(id => busy.has(id))) { i++; continue; }
+                who(m).forEach(id => busy.add(id));
+                left.splice(i, 1);
+                matches.push({ courtNum: matches.length + 1, p1: m.p1, p2: m.p2, p3: m.p3, p4: m.p4, ids: m.ids, team1Id: m.team1Id, team2Id: m.team2Id });
+            }
+            fullPrecomputedSchedule.push({ round: ++round, matches, byes: participants.filter(p => !busy.has(p.id)) });
+        }
+        currentRound = fullPrecomputedSchedule[0].round;
     }
 
-    // Starts a tournament. cfg: { format, points, courts, name, date, names, late }.
+    // Starts a tournament. cfg: { format, points, courts, name, date, names }.
     // Returns a sentence saying what is wrong, or '' when it has started.
     function startTournament(cfg) {
         const names = (cfg.names || []).map(cleanParticipantName).filter(Boolean);
@@ -628,12 +330,12 @@
         const minRequired = cfg.courts * (isTeam ? 2 : 4);
         if (names.length < minRequired) return `Pick at least ${minRequired} ${unit} for ${cfg.courts} ${cfg.courts === 1 ? 'court' : 'courts'}.`;
         if (cfg.format === 'hybrid' && names.length > cfg.courts * 4 + 3) return `${formatTitleName('hybrid')} takes at most ${cfg.courts * 4 + 3} players on ${cfg.courts} ${cfg.courts === 1 ? 'court' : 'courts'}.`;
+        if (cfg.format === 'americano' && names.length > Pairings.MAX) return `${formatTitleName('americano')} takes at most ${Pairings.MAX} players.`;
         if (new Set(names.map(n => n.toLowerCase())).size !== names.length) return `Every ${isTeam ? 'pair' : 'player'} needs a different name.`;
 
         playingExtraRounds = false;
-        roundSnapshots = []; editLockRound = 0; savedAt = null;
-        lateIds = [];
-        draft = {};
+        roundSnapshots = []; editLockRound = 0; lockedRounds = []; savedAt = null;
+        draft = {}; drafts = {};
         fullPrecomputedSchedule = [];
         format = cfg.format;
         maxPoints = cfg.points;
@@ -689,28 +391,16 @@
             });
         }
 
-        // Who is late (read now, so the schedule can rest them in the first rounds)
-        const lateNamesAtStart = new Set(isAmericanoFormat(format) ? (cfg.late || []).map(n => cleanParticipantName(n).toLowerCase()) : []);
-        scheduleRestFirst = new Set(participants.filter(p => lateNamesAtStart.has(p.name.toLowerCase())).map(p => p.id));
-
         // Build exact schedules with zero repeats
-        equalGames = false; // the highest average wins, so match counts need not be level
         if (format === 'team-americano') {
             // The circle method is perfect while every pairing fits on court each round; with fewer
             // courts it would rest the same teams again and again, so use the balanced schedule.
             const n = participants.length;
             if (Math.floor(n / 2) <= totalCourts) buildTeamAmericanoSchedule();
-            else buildBalancedTeamSchedule(americanoPlan(n, totalCourts, true, equalGames).rounds);
+            else buildBalancedTeamSchedule(teamAmericanoRounds(n));
         } else if (format === 'americano') {
             buildStandardAmericanoSchedule();
         }
-
-        // Remember the round each match was drawn for, then hold back the late players' matches.
-        fullPrecomputedSchedule.forEach(r => r.matches.forEach(m => { m.g = r.round; }));
-        lateIds = participants.filter(p => lateNamesAtStart.has(p.name.toLowerCase())).map(p => p.id);
-        scheduleRestFirst = new Set();
-        planRounds();
-        if (lateIds.length && fullPrecomputedSchedule.length) fullPrecomputedSchedule[0].matches.forEach((m, i) => { m.courtNum = i + 1; });
 
         rememberActive(tournamentId);
         generateRound();
@@ -1261,27 +951,25 @@
         if (format === 'beat-the-box') return 'Winners move up a box, losers move down.';
         if (isAmericanoFormat()) {
             if (playingExtraRounds) return 'Extra round, paired from the standings.';
-            if (lateIds.length) return 'The number of rounds depends on when late players arrive.';
-            return `Round ${currentRound} of ${calculateTotalAmericanoRounds()}.`;
+            return '';   // the list of rounds says it
         }
         return '';
     }
 
-    function generateRound() {
+    function generateRound(what = 'round') {
         if (isTournamentFinished) return;
-
-        planRounds();
-        if (format === 'hybrid') { buildHybridRound(); announce('round'); return; }
+        if (format === 'hybrid') { buildHybridRound(); announce(what); return; }
 
         const isTeam = isTeamFormat();
 
-        // Load precomputed pairings for Americano formats (guaranteeing zero repeats)
-        planRounds();
-        if (isAmericanoFormat() && fullPrecomputedSchedule.length >= currentRound) {
-            const planned = fullPrecomputedSchedule[currentRound - 1];
+        // Americano formats: the round was drawn when the tournament was created.
+        const open = openRounds();
+        if (open.length) {
+            if (!open.includes(currentRound)) turnTo(open.find(n => n > currentRound) || open[0]);
+            const planned = fullPrecomputedSchedule.find(r => r.round === currentRound);
             roundActiveMatches = planned.matches;
             sittingOutThisRound = planned.byes || [];
-            announce('round');
+            announce(what);
             return;
         }
 
@@ -1412,7 +1100,7 @@
         if (!isAutoCompleted) logOp({ t: 'finish' });
         if (format === 'hybrid') { hybridSettlePending(); if (hybridState) hybridState.frozenPoints = null; }
         isTournamentFinished = true;
-        draft = {};
+        draft = {}; drafts = {};
         lockPlayedRounds();
         autoSaveCurrentTournament();
         announce('finished');
@@ -1429,14 +1117,13 @@
         applyRoundScores(roundScores);
         draft = {};
 
-        // Check if Americano formats have completed their full round-robin
-        const maxAmericanoRounds = calculateTotalAmericanoRounds();
-        if ((format === 'americano' || format === 'team-americano') && currentRound >= maxAmericanoRounds && !playingExtraRounds) {
+        // Americano formats end by themselves when every round has been played.
+        if (hasBracket() ? !openRounds().length : isAmericanoFormat() && !playingExtraRounds && currentRound >= calculateTotalAmericanoRounds()) {
             triggerTournamentFinish(true);
             return;
         }
 
-        currentRound++;
+        if (!hasBracket()) currentRound++;   // otherwise the next round not played yet
         generateRound();
         autoSaveCurrentTournament();
     }
@@ -1452,7 +1139,7 @@
 
     // Scores the round on court (scores: [[team1, team2], ...] in court order) and logs it.
     function applyRoundScores(roundScores) {
-        roundSnapshots = roundSnapshots.filter(sn => sn.currentRound < currentRound);
+        roundSnapshots = roundSnapshots.filter(sn => (hasBracket() ? sn.currentRound !== currentRound : sn.currentRound < currentRound));
         roundSnapshots.push(snapshotState());
         let roundLogItem = { round: currentRound, matches: [], byesApplied: [] };
         const isTeam = isTeamFormat();
@@ -1585,13 +1272,15 @@
     }
 
     const lastPlayedRound = () => matchHistoryLog.reduce((n, r) => Math.max(n, r.round || 0), 0);
+    const isLocked = round => round <= editLockRound || lockedRounds.includes(round);
     function canEditRound(round) {
-        return !isTournamentFinished && round > editLockRound && roundSnapshots.some(sn => sn.currentRound === round);
+        return !isTournamentFinished && !isLocked(round) && roundSnapshots.some(sn => sn.currentRound === round);
     }
     // Lock every round played so far (scores can no longer be edited) and drop their snapshots.
     function lockPlayedRounds() {
-        editLockRound = Math.max(editLockRound, lastPlayedRound());
-        roundSnapshots = roundSnapshots.filter(sn => sn.currentRound > editLockRound);
+        if (hasBracket()) lockedRounds = [...new Set([...lockedRounds, ...playedRounds()])];
+        else editLockRound = Math.max(editLockRound, lastPlayedRound());
+        roundSnapshots = roundSnapshots.filter(sn => !isLocked(sn.currentRound));
     }
 
     // Correct the scores of a round already played. The tournament is replayed from that round with
@@ -1668,7 +1357,7 @@
         roundActiveMatches = [];
         sittingOutThisRound = [];
         matchHistoryLog = [];
-        draft = {};
+        draft = {}; drafts = {};
         isTournamentFinished = false;
         announce('closed');
         return true;
@@ -1715,10 +1404,10 @@
         lastTeamOpponentRound = t.lastTeamOpponentRound || {};
         hybridState = format === 'hybrid' ? { ...newHybridState(), ...(t.hybridState || {}) } : null;
         playingExtraRounds = !!t.playingExtraRounds;
-        equalGames = !!t.equalGames;
-        lateIds = Array.isArray(t.lateIds) ? t.lateIds : [];
         roundSnapshots = Array.isArray(t.roundSnapshots) ? t.roundSnapshots : [];
         editLockRound = t.editLockRound || 0;
+        lockedRounds = Array.isArray(t.lockedRounds) ? [...t.lockedRounds] : [];
+        drafts = t.drafts && !isTournamentFinished ? JSON.parse(JSON.stringify(t.drafts)) : {};
         draft = t.draft && t.draft.round === currentRound && t.draft.scores && !isTournamentFinished ? { ...t.draft.scores } : {};
         // Tournaments saved before raw scores were tracked: rebuild them as points minus earlier rest awards.
         participants.forEach(p => { p.rawPoints = getRawPoints(p, matchHistoryLog); });
@@ -1736,6 +1425,7 @@
     // The round on court of the tournament just loaded: as saved, or drawn now.
     function showEngine(t) {
         if (isTournamentFinished) return announce('loaded');
+        if (openRounds().length) return generateRound('loaded');
         if (t.roundActiveMatches && t.roundActiveMatches.length > 0) {
             roundActiveMatches = t.roundActiveMatches;
             sittingOutThisRound = t.sittingOutThisRound || [];
@@ -1774,6 +1464,8 @@
     const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     let merging = false;
 
+    // The round of this action was already saved with the same scores.
+    const samePlayed = op => { const log = matchHistoryLog.find(r => r.round === op.round); return !!log && sameList(log.matches.map(m => [m.score1, m.score2]), op.scores); };
     // Redo one action on the tournament in the engine. false = it no longer fits.
     function replayOp(op) {
         if (op.t === 'finish') { if (!isTournamentFinished) triggerTournamentFinish(false); return true; }
@@ -1785,7 +1477,16 @@
             return editRoundScores(op.round, op.scores);
         }
         if (isTournamentFinished) return false;
-        if (op.t === 'late') { setPlayerLate(op.id, op.late); return true; }
+        if (op.t === 'late') return true;   // from versions before 2.1
+        // Americano: turn to the round it was about, then back.
+        if (hasBracket() && (op.t === 'score' || op.t === 'round') && op.round !== currentRound) {
+            if (!openRounds().includes(op.round)) return op.t === 'score' || samePlayed(op);
+            const was = currentRound;
+            turnTo(op.round); generateRound();
+            const fits = replayOp(op);
+            if (!isTournamentFinished && openRounds().includes(was)) { turnTo(was); generateRound(); }
+            return fits;
+        }
         if (op.t === 'score') {
             if (op.round !== currentRound || !roundKeys().includes(op.key)) return op.round < currentRound;   // that round is over
             if (op.score) draft[op.key] = op.score; else delete draft[op.key];
@@ -1799,16 +1500,14 @@
                 applyRound(keys.map(k => op.scores[op.keys.indexOf(k)]));
                 return true;
             }
-            if (currentRound === op.round && hasSchedule() && seatPlayed(op.keys)) { applyRound(op.scores); return true; }
-            const log = matchHistoryLog.find(r => r.round === op.round);
-            return !!log && sameList(log.matches.map(m => [m.score1, m.score2]), op.scores);
+            return samePlayed(op);
         }
         return op.t !== 'court';
     }
 
     // Another device saved first: start from its copy and redo what was done here.
     function mergeTournament(local, remote) {
-        const onScreen = tournamentId;
+        const onScreen = tournamentId, onRound = currentRound;
         const ops = local._ops || [];
         const base = remote.updatedAt;
         let dropped = 0, record = remote;
@@ -1830,23 +1529,28 @@
         }
         record._base = base;
         record._synced = !(record._ops && record._ops.length);
-        if (ops.length) { const active = activeTournamentId(); restoreScreen(onScreen, local.id, record); rememberActive(active); }
+        if (ops.length) { const active = activeTournamentId(); restoreScreen(onScreen, local.id, record, onRound); rememberActive(active); }
         return { record, dropped };
     }
 
     // After merging, put back whatever tournament was loaded before.
-    function restoreScreen(id, mergedId, mergedRecord) {
+    function restoreScreen(id, mergedId, mergedRecord, round) {
         const t = id === mergedId ? mergedRecord : getSavedTournaments().find(x => x.id === id);
-        if (t) { loadEngine(t); showEngine(t); }
-        else { tournamentId = ''; participants = []; roundActiveMatches = []; matchHistoryLog = []; lateIds = []; draft = {}; announce('closed'); }
+        if (t) { loadEngine(t); stayOn(round); showEngine(t); }
+        else { tournamentId = ''; participants = []; roundActiveMatches = []; matchHistoryLog = []; draft = {}; drafts = {}; announce('closed'); }
     }
+
+    // Two people can score different rounds: each stays on the round they had open, unless it was played.
+    function stayOn(round) { if (!isTournamentFinished && round !== currentRound && openRounds().includes(round)) turnTo(round); }
 
     // The open tournament changed in storage (another device): take it over.
     function reloadOpenTournament(id) {
         if (id !== tournamentId) return;
         const t = getSavedTournaments().find(x => x.id === id);
         if (!t || t._slim) return;
+        const round = currentRound;
         loadEngine(t);
+        stayOn(round);
         showEngine(t);
     }
     window.mergeTournament = mergeTournament;
@@ -1858,7 +1562,9 @@
         if (!isTournamentFinished) return;
         isTournamentFinished = false;
         logOp({ t: 'reopen' });
-        if (format === 'americano' || format === 'team-americano') playingExtraRounds = true;
+        // Ended before every round was played: carry on with those. Otherwise extra rounds follow.
+        if (isAmericanoFormat() && !openRounds().length) playingExtraRounds = true;
+        if (hasBracket()) { generateRound(); autoSaveCurrentTournament(); return; }
         // Extra rounds after a court-by-court tournament are played round by round.
         const lastPlayed = matchHistoryLog.length ? Math.max(...matchHistoryLog.map(r => r.round || 0)) : Math.max(0, currentRound - 1);
         if (lastPlayed >= currentRound || !roundActiveMatches || roundActiveMatches.length === 0) {

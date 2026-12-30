@@ -1,6 +1,6 @@
 // Service worker: installable + works offline (network first, cached fallback)
-const CACHE = 'padel-center-v72';
-const SCRIPTS = 'safe art rating kit cloud app bgremove analysis players profile names record xlsx backup home setup live board tournaments watch account ui view';
+const CACHE = 'padel-center-v73';
+const SCRIPTS = 'safe art rating kit cloud pairings app bgremove analysis players profile names record xlsx backup home setup live board tournaments watch account ui view';
 const FONTS = ['rubik-latin-wght-normal', 'rubik-latin-ext-wght-normal', 'rubik-arabic-wght-normal', 'barlow-condensed-latin-800-italic', 'barlow-condensed-latin-ext-800-italic'];
 const DRAWINGS = ['mix', 'steps', 'super', 'ladder', 'hybrid', 'rotate', 'pair', 'cup', 'ball'];
 const ASSETS = ['./', './index.html', './view.html', './watch.html', './style.css', './manifest.json', './favicon.svg', './padel_app_icon.png', './padel_app_icon_512.png', './padel_app_icon_maskable.png',

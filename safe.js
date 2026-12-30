@@ -13,7 +13,7 @@
             return cleanText(v);
         }
         if (Array.isArray(v)) {
-            const numbers = key === 'ids' || key === 'lateIds';
+            const numbers = key === 'ids' || key === 'lateIds' || key === 'lockedRounds';
             for (let i = 0; i < v.length; i++) v[i] = numbers ? Number(v[i]) || 0 : walk(v[i], key, depth);
             return v;
         }

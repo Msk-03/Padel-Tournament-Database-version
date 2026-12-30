@@ -72,11 +72,15 @@ async function save(sql, request, role) {
       // Scores of locked rounds (saved and resumed later, or finished) can't be changed.
       const lockRound = Number(saved.editLockRound) || 0;
       if ((Number(record.editLockRound) || 0) < lockRound) throw new HttpError(403, 'Only the master key can unlock saved scores.');
-      const lock = cur.is_finished ? 1e6 : lockRound;   // a finished tournament's scores are all locked
-      if (lock > 0) {
-        const old = await sql`SELECT round, court, score1, score2 FROM matches WHERE tournament_id = ${t.id} AND round <= ${lock}`;
+      // Americano rounds are played in any order: there the locked ones are listed.
+      const list = Array.isArray(saved.lockedRounds) ? saved.lockedRounds.map(Number) : [];
+      const kept = new Set(Array.isArray(record.lockedRounds) ? record.lockedRounds.map(Number) : []);
+      if (list.some(n => !kept.has(n))) throw new HttpError(403, 'Only the master key can unlock saved scores.');
+      const locked = m => cur.is_finished || m.round <= lockRound || list.includes(m.round);   // a finished tournament's scores are all locked
+      if (cur.is_finished || lockRound > 0 || list.length) {
+        const old = await sql`SELECT round, court, score1, score2 FROM matches WHERE tournament_id = ${t.id}`;
         const incoming = new Map(matches.map(m => [`${m.round}:${m.court}`, m]));
-        if (old.some(m => { const n = incoming.get(`${m.round}:${m.court}`); return !n || n.score1 !== m.score1 || n.score2 !== m.score2; })) {
+        if (old.filter(locked).some(m => { const n = incoming.get(`${m.round}:${m.court}`); return !n || n.score1 !== m.score1 || n.score2 !== m.score2; })) {
           throw new HttpError(403, 'Saved scores are locked. Only the master key can change them.');
         }
       }

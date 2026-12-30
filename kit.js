@@ -100,11 +100,11 @@
     /* ---------- the formats ---------- */
     const times = n => String(n);
     const FORMATS = {
-        'americano': { name: 'Standard Americano', short: 'Americano', who: 'mix', bullets: () => [['refresh-cw', 'You get a new partner every round'], ['users', 'You partner everyone once'], ['layers', 'Every court counts the same']] },
+        'americano': { name: 'Standard Americano', short: 'Americano', who: 'mix', bullets: () => [['users', 'You partner everyone once'], ['refresh-cw', 'You meet nobody more than twice as an opponent'], ['layers', 'Every round is ready at the start, play them in any order']] },
         'mexicano': { name: 'Mexicano', short: 'Mexicano', who: 'steps', bullets: () => [['refresh-cw', 'You get a new partner every round'], ['trending-up', 'Each round is paired from the standings'], ['layers', 'Every court counts the same']] },
         'super-mexicano': { name: 'Super Mexicano', short: 'Super Mexicano', who: 'super', bullets: c => [['refresh-cw', 'You get a new partner every round'], ['layers', 'Rounds 1 and 2: every court counts the same'], ['trending-up', c > 1 ? `From round 3: the top of ${c} courts counts ${times(topCourt(c))} times when the next round is paired` : 'With one court, every match counts the same']] },
         'hybrid': { name: 'Hybrid', short: 'Hybrid', who: 'hybrid', bullets: () => [['refresh-cw', 'Two Americano rounds to start'], ['trending-up', 'Then Mexicano, paired from the standings'], ['flag', 'Challenge rounds when the groups stop changing']] },
-        'team-americano': { name: 'Team Americano', short: 'Team Americano', who: 'mix', team: true, bullets: () => [['users', 'You keep the same partner all night'], ['refresh-cw', 'You play every other pair in turn'], ['layers', 'Every court counts the same']] },
+        'team-americano': { name: 'Team Americano', short: 'Team Americano', who: 'mix', team: true, bullets: () => [['users', 'You keep the same partner all night'], ['refresh-cw', 'You play the other pairs in turn'], ['layers', 'Every round is ready at the start, play them in any order']] },
         'team-mexicano': { name: 'Team Mexicano', short: 'Team Mexicano', who: 'steps', team: true, bullets: () => [['users', 'You keep the same partner all night'], ['trending-up', 'Each round is paired from the standings'], ['layers', 'Every court counts the same']] },
         'beat-the-box': { name: 'Beat the Box', short: 'Beat the Box', who: 'ladder', team: true, bullets: () => [['users', 'You keep the same partner all night'], ['trending-up', 'Win to move up a box'], ['chevron-down', 'Lose to move down a box']] }
     };
@@ -123,7 +123,12 @@
 
     /* ---------- a tournament in words ---------- */
     const people = t => t.participants || t.players || [];
-    const rounds = t => (t.totalRoundsPlayed !== undefined ? Math.max(t.totalRoundsPlayed, (t.matchHistory || []).reduce((n, r) => Math.max(n, r.round || 0), 0)) : t.totalRounds || 0);
+    // Rounds played. Americano rounds can be played in any order, so those are counted, not read off the last number.
+    const rounds = t => {
+        const log = (t.matchHistory || []).map(r => r.round || 0);
+        if (/americano/.test(t.format) && log.length) return new Set(log).size;
+        return t.totalRoundsPlayed !== undefined ? Math.max(t.totalRoundsPlayed, ...log) : t.totalRounds || 0;
+    };
     const size = t => plural(people(t).length, isTeam(t.format) ? 'pair' : 'player');
     // Names the app made itself ("Americano - 29th Dec 2026") say nothing the date and format don't.
     const AUTO = /^(standard |super |team )?(americano|mexicano|beat the box|hybrid)( \([^)]*\))?\s*[-–,]\s*(\d{4}-\d\d-\d\d|\d{1,2}(st|nd|rd|th)?\s+[a-z]{3,9}(\s+\d{4})?)$/i;
