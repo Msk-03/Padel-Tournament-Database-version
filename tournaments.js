@@ -18,13 +18,13 @@ window.TournamentsPage = (() => {
         return `<div class="k prog">${Art.img(`courts:${Math.max(1, Math.min(8, t.totalCourts || 1))}`)}<div class="prog-foot grow hrow" style="gap:24px"><div class="rn grow"><b class="big"><span class="only-wide">${esc(K.title(t))}</span><span class="only-phone">${esc(short)}</span></b><span class="only-wide">${line}</span><span class="only-phone">Round ${next(t)} is next</span></div>${go}</div></div>`;
     }
     function row(t) {
-        const p = K.parts(t.date), won = t.isFinished ? K.leaders(t).map(K.pair) : [], n = K.rounds(t), own = !K.isAuto(t);
+        const p = K.parts(t.date), won = t.isFinished ? K.leaders(t).map(K.pair) : [], n = K.rounds(t), own = !K.isAuto(t), nth = K.game(t);
         const end = t.isFinished ? (won.length ? K.cup(K.list(won)) : '<span class="mid">No winner</span>') : `<span class="mid">Round ${next(t)} is next</span>`;
         return `<a class="k row t" href="#/results/${encodeURIComponent(t.id)}"><span class="date"><b>${p ? p.d : '–'}</b><span>${K.shortMonth(t.date)}</span></span>
-            <b class="tn">${esc(K.listName(t))}${own ? `<small>${esc(K.format(t.format).name)}</small>` : ''}</b>
-            <span class="rn only-phone" style="flex-direction:column;gap:2px"><b>${esc(K.listName(t, true))}</b><span>${K.size(t)}</span></span>
-            <span class="mid" style="width:150px">${K.size(t)}</span><span class="mid opt" style="width:130px">${K.plural(t.totalCourts || 1, 'court')}</span><span class="mid opt" style="width:150px">${t.recorded ? 'Final table' : n ? K.plural(n, 'round') : ''}</span>
-            <span class="only-wide" style="display:block;width:210px;flex:0 1 210px;min-width:0">${end}</span><span class="only-phone" style="min-width:0;max-width:44%">${end}</span><span class="grow only-wide" style="display:block"></span><span class="chev mu">${icon('chevron-right')}</span></a>`;
+            <b class="tn"><span>${esc(K.listName(t, true))}</span>${own || nth ? `<small>${esc(own ? [K.format(t.format).short, nth].filter(Boolean).join(', ') : nth.replace(/^g/, 'G'))}</small>` : ''}</b>
+            <span class="rn only-phone" style="flex-direction:column;gap:2px"><b>${esc(K.listName(t, true))}</b><span>${K.size(t)}${nth ? `, ${nth}` : ''}</span></span>
+            <span class="mid w1">${K.size(t)}</span><span class="mid opt w2">${K.plural(t.totalCourts || 1, 'court')}</span><span class="mid opt w3">${t.recorded ? 'Final table' : n ? K.plural(n, 'round') : ''}</span>
+            <span class="only-wide w4" style="display:block">${end}</span><span class="only-phone" style="min-width:0;max-width:44%">${end}</span><span class="chev mu">${icon('chevron-right')}</span></a>`;
     }
     function render() {
         if (root.hidden) return;
@@ -33,10 +33,10 @@ window.TournamentsPage = (() => {
         const list = view.slice(0, shown), months = [];
         list.forEach(t => { const m = String(t.date || '').slice(0, 7); if (!months.length || months[months.length - 1].m !== m) months.push({ m, rows: [] }); months[months.length - 1].rows.push(t); });
         const seg = `<div class="seg only-wide" role="group" aria-label="Show">${[['all', 'All', all.length], ['open', 'In progress', open.length], ['done', 'Finished', done.length]].map(([k, l, n]) => `<button type="button" aria-pressed="${filter === k}" data-filter="${k}">${l} ${n}</button>`).join('')}</div>`;
-        const loading = CloudSync.state.api === 'checking';
+        const loading = K.loading();
         K.draw(root, `<div class="hrow sb g16 wrap"><h1 class="h1" style="margin:0">Tournaments</h1><a class="btn sec only-wide" href="#/record">${icon('history')}<span>Add a past result</span></a></div>
             ${first && filter !== 'done' ? pinned(first) : ''}
-            ${all.length ? '' : `<div class="empty" style="margin-top:28px">${loading ? 'Loading tournaments…' : `<b>No tournaments yet</b>Start one, or add the result of one you played without the app.<div class="hrow g12 wrap" style="justify-content:center"><a class="btn pri sm" href="#/new">New tournament</a><a class="btn sec sm" href="#/record">Add a past result</a></div>`}</div>`}
+            ${all.length ? '' : loading ? `<div style="margin-top:28px">${K.placeholders(6)}</div>` : `<div class="empty" style="margin-top:28px"><b>No tournaments yet</b>Start one, or add the result of one you played without the app.<div class="hrow g12 wrap" style="justify-content:center"><a class="btn pri sm" href="#/new">New tournament</a><a class="btn sec sm" href="#/record">Add a past result</a></div></div>`}
             ${all.length && !list.length && filter !== 'all' ? `<div class="hrow sb" style="margin:34px 0 18px"><h2></h2>${seg}</div><div class="empty">${filter === 'open' ? '<b>Nothing is running</b>Every tournament is finished.' : '<b>Nothing is finished yet</b>'}</div>` : ''}
             ${months.map((g, i) => `<div class="hrow sb list-head" style="margin:${i ? '36px 0 20px' : '34px 0 18px'}"><h2>${K.month(g.m)}</h2>${i ? '' : seg}</div><div class="col g14 list">${g.rows.map(row).join('')}</div>`).join('')}
             ${view.length > shown ? '<button type="button" class="btn sec" style="margin:28px auto 0" data-more>Show older tournaments</button>' : ''}
@@ -80,7 +80,7 @@ window.ResultsPage = (() => {
         const order = rankStandings(K.people(t), t.format), at = Rating.places(order, t.format), n = K.rounds(t), any = order.some(p => matchesPlayed(p)), title = K.title(t);
         const run = !t.isFinished && !t.recorded && TournamentsPage.mayRun(t);
         K.draw(root, `<a class="back only-wide" href="#/tournaments">${icon('chevron-left', 20, 2.6)}<span>Tournaments</span></a>
-            <div class="res-head"><div style="min-width:0"><h1 class="h1${title.length > 14 ? ' long' : ''}">${esc(title)}</h1><p class="lead">${K.isAuto(t) ? '' : `${esc(K.format(t.format).name)}, ${K.day(t.date)}. `}${K.size(t)}, ${K.plural(t.totalCourts || 1, 'court')}, to ${t.maxPoints || 16} points. ${t.recorded ? 'Added as a final table.' : `${K.plural(n, 'round')} played${t.isFinished ? '' : ' so far'}.`}</p></div>
+            <div class="res-head"><div style="min-width:0"><h1 class="h1${title.length > 14 ? ' long' : ''}">${esc(title)}</h1><p class="lead">${esc(K.format(t.format).name)}, ${K.day(t.date)}${K.game(t) ? `, ${K.game(t)}` : ''}. ${K.size(t)}, ${K.plural(t.totalCourts || 1, 'court')}, to ${t.maxPoints || 16} points. ${t.recorded ? 'Added as a final table.' : `${K.plural(n, 'round')} played${t.isFinished ? '' : ' so far'}.`}</p></div>
                 <div class="hrow g14 res-act"><button type="button" class="btn sec" data-do="share" aria-label="Share">${icon('share-2')}<span>Share</span></button>${run ? `<button type="button" class="btn pri" data-do="play">${icon('play')}<span>Continue<span class="which"> round ${TournamentsPage.next(t)}</span></span></button>` : ''}${menu(t)}</div></div>
             ${any ? `<div class="res"${full ? ' style="grid-template-columns:minmax(0,1fr)"' : ''}><div class="col" style="gap:30px${full ? ';max-width:620px' : ''}">${Board.podium(order, at, t)}${full ? '' : rounds(t)}</div>
                 <div class="res-table">${full ? Board.wide(t, order, at) : Board.table(t, order, at)}<div class="hrow sb" style="margin-top:20px"><div class="legend">${full ? '' : '<span><i class="w"></i>Won</span><span><i class="t"></i>Tied</span><span><i class="l"></i>Lost</span>'}</div><button type="button" class="link" data-full>${full ? 'Show fewer columns' : 'Show every column'}</button></div></div>${full ? `<div style="max-width:620px">${rounds(t)}</div>` : ''}</div>`

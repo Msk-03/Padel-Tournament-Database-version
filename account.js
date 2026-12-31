@@ -2,10 +2,11 @@
    For the master, also the accounts of players (in the "edit" dialog of a player). */
 window.Account = (() => {
     const $ = id => document.getElementById(id);
-    const K = Kit, { esc, key: lower } = K;
+    const K = Kit, { esc, icon, key: lower } = K;
     const ROLE = { master: 'Master', organiser: 'Organiser' };
     const dialog = $('accountDialog');
     let accounts = null, loading = false, changing = false, drafts = {}, message = {};
+    let codes = {};   // one-time codes made just now, by name: shown once, gone when the dialog closes
 
     const isMaster = () => CloudSync.isMaster() && CloudSync.state.api === 'up';
     const me = () => CloudSync.account();
@@ -17,7 +18,7 @@ window.Account = (() => {
         ['accountLogin', 'accountPassword', 'accountIn'].forEach(id => { $(id).hidden = id !== { login: 'accountLogin', password: 'accountPassword', in: 'accountIn' }[v]; });
         if (keyed || !online) $('accountLogin').hidden = true;
         $('accountTitle').textContent = keyed ? 'Using a key' : v === 'login' ? (online ? 'Log in' : 'This device') : v === 'password' ? 'Set your password' : a.name;
-        $('accountPasswordWhy').textContent = a && a.mustChange ? 'Phone numbers are easy to guess, so choose your own password before you can make changes.' : 'Choose a new password.';
+        $('accountPasswordWhy').textContent = a && a.mustChange ? 'The code was for this first time only. Choose your own password before you can make changes.' : 'Choose a new password.';
         $('accountPasswordBack').textContent = a && a.mustChange ? 'Log out' : 'Back';
         if (v === 'in') $('accountRole').textContent = a.role === 'master' ? 'Master. You can run, add and delete tournaments, and manage accounts.' : 'Organiser. You can run tournaments and add past results. Deleting needs the master.';
 
@@ -51,7 +52,7 @@ window.Account = (() => {
         if (!accounts) { box.innerHTML = '<h3>Accounts</h3><p class="hint">Loading…</p>'; if (dialog.open) load(); return; }
         // Someone without a page (never played, or merged into another name) is removed from here.
         const known = new Set(getSavedTournaments().flatMap(t => K.people(t)).filter(p => p && p.name).flatMap(p => [lower(p.name), ...String(p.name).split('&').map(lower)]));
-        box.innerHTML = `<h3>Accounts</h3>${accounts.map(x => `<p class="acc-row"><b>${esc(x.name)}</b><span class="mu">${ROLE[x.role]}${x.locked ? ', locked' : x.mustChange ? ', not logged in yet' : ''}</span>${known.has(lower(x.name)) || (me() && lower(me().name) === lower(x.name)) ? '' : `<button type="button" class="link warn" data-acc-remove="${x.id}" data-name="${esc(x.name)}">Remove</button>`}</p>`).join('')}
+        box.innerHTML = `<h3>Accounts</h3>${accounts.map(x => `<p class="acc-row"><b>${esc(x.name)}</b><span class="mu">${ROLE[x.role]}${x.locked ? ', locked' : x.needsCode ? ', needs a new code' : x.mustChange ? ', not logged in yet' : ''}</span>${known.has(lower(x.name)) || (me() && lower(me().name) === lower(x.name)) ? '' : `<button type="button" class="link warn" data-acc-remove="${x.id}" data-name="${esc(x.name)}">Remove</button>`}</p>`).join('')}
             <p class="hint">Create, reset or remove an account from that player’s page: open the player and press Edit.</p>`;
     }
     function open() {
@@ -135,15 +136,15 @@ window.Account = (() => {
     function panel(name) {
         const k = lower(name), a = accounts.find(x => lower(x.name) === k), draft = drafts[k] || {};
         const note = message[k] ? `<p class="hint" role="status"><b>${esc(message[k])}</b></p>` : '';
-        const phone = id => `<label class="lb" for="acc-${id}">Phone number</label><input class="in" id="acc-${id}" type="tel" name="phone" autocomplete="off" maxlength="40" value="${esc(draft.phone || '')}">`;
+        const code = codes[k] ? `<div class="code" role="status"><b>${esc(codes[k])}</b><button type="button" class="btn sec sm" data-acc-copy="${esc(name)}">${icon('copy', 18)}<span>Copy the message</span></button><p class="hint">Send it to ${esc(name)}. It is for the first login, works for 7 days, and is shown only now.</p></div>` : '';
         const taken = accounts.find(x => x.role === 'master' && x !== a);
         const role = current => `<label class="lb" for="acc-role">May</label><select class="in" id="acc-role" name="role"><option value="organiser"${current === 'organiser' ? ' selected' : ''}>run tournaments (organiser)</option>${taken ? '' : `<option value="master"${current === 'master' ? ' selected' : ''}>do everything (master)</option>`}</select>`;
-        if (!a) return `<section><h3>Account</h3><p class="hint">With an account they can run tournaments. They log in with their name and phone number, then choose a password.</p>
-            <form data-acc="create"><div class="grid2 fg"><div>${role(draft.role || 'organiser')}</div><div>${phone('new')}</div></div>${note}<div class="dlg-foot"><button class="btn sec">Create account</button></div></form></section>`;
+        if (!a) return `<section><h3>Account</h3><p class="hint">With an account they can run tournaments. You get a one-time code to send them. They log in with their name and that code, then choose their own password.</p>
+            <form data-acc="create"><div class="fg">${role(draft.role || 'organiser')}</div>${note}<div class="dlg-foot"><button class="btn sec">Create account</button></div></form></section>`;
         const self = me() && lower(me().name) === lower(a.name);
-        return `<section><h3>Account</h3><p class="hint">${ROLE[a.role]}${a.locked ? ', locked after wrong tries' : a.mustChange ? ', waiting for the first login' : ''}.${self ? ' This is you: change your password from the account menu.' : ''}</p>${self ? '' : `
+        return `<section><h3>Account</h3><p class="hint">${ROLE[a.role]}${a.locked ? ', locked after wrong tries' : a.needsCode ? ', can’t log in yet: the first password no longer works. Make a one-time code and send it' : a.mustChange ? ', waiting for the first login' : ''}.${self ? ' This is you: change your password from the account menu.' : ''}</p>${code}${self ? '' : `
             <form data-acc="role" data-id="${a.id}"><div class="fg">${role(a.role)}</div><div class="dlg-foot"><button class="btn sec sm">Save</button></div></form>
-            <form data-acc="reset" data-id="${a.id}"><div class="fg">${phone('reset')}</div><div class="dlg-foot"><button class="btn sec sm">Reset password to this number</button></div></form>
+            <form data-acc="reset" data-id="${a.id}"><div class="dlg-foot" style="margin-top:14px"><button class="btn sec sm">${a.mustChange ? 'Make a new one-time code' : 'Reset the password'}</button></div></form>
             <button type="button" class="link warn" style="margin-top:18px" data-acc-remove="${a.id}">Remove account</button>`}${note}</section>`;
     }
     const slot = () => $('playerDialog').querySelector('[data-account-slot]');
@@ -156,7 +157,8 @@ window.Account = (() => {
     }
     async function act(name, path, options, done) {
         const k = lower(name);
-        try { accounts = (await CloudSync.request(path, options)).accounts; delete drafts[k]; message[k] = done; }
+        delete codes[k];
+        try { const r = await CloudSync.request(path, options); accounts = r.accounts; if (r.code) codes[k] = r.code; delete drafts[k]; message[k] = done; }
         catch (e) { message[k] = e.status ? e.message : 'Could not reach the server.'; }
         fill(true);
         if (dialog.open) { renderList(); K.toast(message[k]); }
@@ -172,10 +174,18 @@ window.Account = (() => {
         if (!form) return;
         e.preventDefault();
         const name = form.closest('[data-account-slot]').dataset.accountSlot, f = new FormData(form), type = form.dataset.acc, id = Number(form.dataset.id);
-        if (type === 'create') act(name, '/accounts', { method: 'POST', body: JSON.stringify({ name, role: f.get('role'), password: f.get('phone') }) }, 'Account created.');
+        if (type === 'create') act(name, '/accounts', { method: 'POST', body: JSON.stringify({ name, role: f.get('role') }) }, 'Account created.');
         else if (type === 'role') act(name, '/accounts', { method: 'PATCH', body: JSON.stringify({ id, role: f.get('role') }) }, 'Saved.');
-        else act(name, '/accounts', { method: 'PATCH', body: JSON.stringify({ id, password: f.get('phone') }) }, 'Password reset. They were logged out.');
+        else act(name, '/accounts', { method: 'PATCH', body: JSON.stringify({ id, reset: true }) }, 'They were logged out and need the new code.');
     });
+    players.addEventListener('click', async e => {
+        const b = e.target.closest('[data-acc-copy]');
+        if (!b) return;
+        const name = b.dataset.accCopy, text = `PadelCenter: log in at ${location.origin}${location.pathname} with your name, ${name}, and this one-time code as the password: ${codes[lower(name)]}. You then choose your own password.`;
+        try { await navigator.clipboard.writeText(text); K.toast('Copied. Send it to them.'); }
+        catch (err) { K.tell('Copy it by hand', text); }
+    });
+    players.addEventListener('close', () => { codes = {}; });
     [players, dialog].forEach(d => d.addEventListener('click', async e => {
         const b = e.target.closest('[data-acc-remove]');
         if (!b) return;

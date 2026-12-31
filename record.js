@@ -42,7 +42,7 @@ window.Recorder = (() => {
     }
     function table() {
         const team = isTeam(), box = (r, i, f, label, extra = '') => `<td data-l="${label.replace('Matches ', '').replace(/^./, c => c.toUpperCase())}"><input class="in${f === 'lost' && !r.lostManual ? ' rec-auto' : ''}" data-f="${f}" type="number" min="0" step="${f === 'won' || f === 'lost' ? 'any' : 1}" inputmode="${f === 'won' || f === 'lost' ? 'decimal' : 'numeric'}" value="${esc(r[f])}" aria-label="${label}, row ${i + 1}"${extra}></td>`;
-        $('rec-table').innerHTML = `<thead><tr><th><span class="sr-only">Row</span></th><th>${team ? 'Pair' : 'Player'}</th><th>Won</th><th>Tied</th><th>Lost</th><th>Points won</th><th>Points lost</th><th>Difference</th></tr></thead><tbody id="rec-body">${rows.map((r, i) => `
+        $('rec-table').innerHTML = `<thead><tr><th><span class="sr-only">Row</span></th><th>${team ? 'Pair' : 'Player'}</th><th>Won</th><th>Tied</th><th>Lost</th><th>Points won <small>without rest points</small></th><th>Points lost</th><th>Difference</th></tr></thead><tbody id="rec-body">${rows.map((r, i) => `
             <tr data-i="${i}"><td class="rec-n">${i + 1}</td><td><input type="text" class="in rec-name" data-f="name" value="${esc(r.name)}" placeholder="${team ? 'Ali & Omar' : 'Name'}" autocomplete="off" role="combobox" aria-expanded="false" aria-label="Name, row ${i + 1}"></td>
             ${box(r, i, 'w', 'Matches won')}${box(r, i, 't', 'Matches tied')}${box(r, i, 'l', 'Matches lost')}${box(r, i, 'won', 'Points won')}${box(r, i, 'lost', 'Points lost', ' title="Worked out from the matches and the points won. Type to change it."')}<td class="rec-diff">${diffOf(r)}</td></tr>`).join('')}</tbody>`;
         preview();
@@ -54,10 +54,12 @@ window.Recorder = (() => {
             .filter(r => r.name).sort(standingsComparator('recorded'));
     }
     // Everything that would make the table impossible, as sentences.
-    function checks() {
+    // `typing`: the row being typed in, whose difference is judged when it is left.
+    function checks(typing = -1) {
         const problems = [], names = rows.map(r => titleCaseName(r.name).toLowerCase()).filter(Boolean), dup = names.find((n, i) => names.indexOf(n) !== i), date = $('rec-date').value;
         if (dup) problems.push(`Two rows are called “${titleCaseName(dup)}”. Every name must be different.`);
         if (date && date > K.today()) problems.push('The date is in the future. This page is for tournaments already played.');
+        if (date && date < K.earliest()) problems.push(`The date can be ${K.day(K.earliest())} at the earliest.`);
         // The two sides of a match share the max points, so won + lost is at most matches × max points.
         rows.forEach((r, i) => {
             const who = titleCaseName(r.name) || `Row ${i + 1}`, played = whole(r.w) + whole(r.t) + whole(r.l), limit = played * maxPts(), count = K.plural(played, 'match', 'matches');
@@ -65,12 +67,32 @@ window.Recorder = (() => {
             else if (r.won !== '' && num(r.won) > limit) problems.push(`${who}: ${count} to ${maxPts()} points give at most ${limit} points won.`);
             else if (r.lost !== '' && num(r.lost) > limit) problems.push(`${who}: ${count} to ${maxPts()} points give at most ${limit} points lost.`);
             else if (num(r.won) + num(r.lost) > limit) problems.push(`${who}: points won and lost add up to more than ${limit} (${count} to ${maxPts()} points).`);
+            else if (i !== typing && played && r.won !== '' && r.lost !== '') {
+                // The difference has to fit the wins, ties and losses. A match won is won by 2 points or more
+                // (by 1 or more if it stopped early), and by the full score at most.
+                const w = whole(r.w), l = whole(r.l), max = maxPts(), least = r.lostManual ? 1 : 2, diff = num(r.won) - num(r.lost), low = w * least - l * max, high = w * max - l * least;
+                if (num(r.won) % 1 || num(r.lost) % 1) problems.push(`${who}: points are whole numbers.`);
+                else if (diff < low || diff > high) problems.push(`${who}: a difference of ${K.signed(diff)} isn’t possible with ${w} won, ${whole(r.t)} tied and ${l} lost. ${low === high ? `It has to be ${K.signed(low)}` : `It has to be between ${K.signed(low)} and ${K.signed(high)}`}.`);
+            }
         });
+        if (!problems.length && typing < 0 && filled()) problems.push(...sums());
         return problems;
     }
+    const filled = () => rows.every(r => r.name.trim() && whole(r.w) + whole(r.t) + whole(r.l) > 0 && r.won !== '' && r.lost !== '');
+    // The whole table: every win is someone's loss, and every point won is a point someone else lost.
+    function sums() {
+        const out = [], sum = f => rows.reduce((n, r) => n + num(r[f]), 0), side = isTeam() ? 1 : 2, w = sum('w'), t = sum('t'), l = sum('l'), won = sum('won'), lost = sum('lost'), sides = isTeam() ? 'one pair wins and one loses' : 'two players win and two lose';
+        if (w !== l) out.push(`The table has ${K.plural(w, 'win')} and ${K.plural(l, 'loss', 'losses')}. They must be equal, because in every match ${sides}.`);
+        else if (w % side || t % (2 * side)) out.push(`The wins, ties and losses don’t make whole matches: every match has ${isTeam() ? 'two pairs' : 'four players'}.`);
+        if (won !== lost) {
+            const auto = !rows.some(r => r.lostManual), should = (w + t + l) * maxPts() / 2;
+            out.push(auto ? `The points won add up to ${won}, but ${(w + t + l) / (2 * side)} matches to ${maxPts()} points make ${should}. ${won > should ? 'Leave out rest points, and check each row.' : 'Check each row.'}` : `The points won add up to ${won} and the points lost to ${lost}. They must be equal, because every point won is lost by someone else.`);
+        }
+        return out;
+    }
     const problemList = p => (p.length ? `<div class="field-error" role="alert">${p.map(x => `<div>${esc(x)}</div>`).join('')}</div>` : '');
-    function preview() {
-        const list = standings(), problems = checks(), played = list.some(p => p.roundsPlayed);
+    function preview(typing) {
+        const list = standings(), problems = checks(typing), played = list.some(p => p.roundsPlayed);
         if (problems.length) { $('rec-preview').innerHTML = problemList(problems); return; }
         if (!played) { $('rec-preview').innerHTML = '<p class="hint">The standings appear here as you fill in the table.</p>'; return; }
         const at = Rating.places(list, 'recorded'), won = Rating.winners(list, 'recorded').map(p => K.pair(p.name)), kind = isTeam() ? 'team' : 'player';
@@ -117,13 +139,13 @@ window.Recorder = (() => {
         const option = f => `<option value="${f}">${K.format(f).name}</option>`, all = Object.keys(K.FORMATS);
         root.innerHTML = `<a class="back only-wide" href="#/tournaments">${icon('chevron-left', 20, 2.6)}<span>Tournaments</span></a><h1 class="h1 long" style="margin:0">Add a past result</h1><p class="lead">For a tournament you played without the app. Copy the final table and it counts for every player.</p>
             <div class="form"><h3>The tournament</h3><div class="grid2">
-                <div><label class="lb" for="rec-date">Date</label><input class="in" type="date" id="rec-date" max="${K.today()}"></div>
+                <div><label class="lb" for="rec-date">Date</label><input class="in" type="date" id="rec-date" min="${K.earliest()}" max="${K.today()}"></div>
                 <div><label class="lb" for="rec-format">Format</label><select class="in" id="rec-format"><optgroup label="New partner every round">${all.filter(f => !K.isTeam(f)).map(option).join('')}</optgroup><optgroup label="Same partner all night">${all.filter(K.isTeam).map(option).join('')}</optgroup></select></div>
                 <div><label class="lb" for="rec-name">Name</label><input class="in" type="text" id="rec-name" maxlength="80" autocomplete="off"></div>
                 <div><label class="lb" for="rec-points">Points in each match</label><select class="in" id="rec-points">${POINTS.map(p => `<option${p === 16 ? ' selected' : ''}>${p}</option>`).join('')}</select></div>
                 <div><label class="lb" for="rec-courts">Courts</label><select class="in" id="rec-courts">${Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}">${K.plural(i + 1, 'court')}</option>`).join('')}</select></div>
                 <div><label class="lb" for="rec-count" id="rec-count-label">Players</label><select class="in" id="rec-count"></select></div></div>
-            <h3>The final table</h3><p class="hint" style="margin-bottom:10px">Points lost fills in by itself. Type over it if a match stopped early.</p><div class="rec"><table id="rec-table"></table></div>
+            <h3>The final table</h3><p class="hint" style="margin-bottom:10px">Enter the points won in matches, without rest points. Points lost fills in by itself; type over it if a match stopped early.</p><div class="rec"><table id="rec-table"></table></div>
             <div id="rec-preview" style="margin-top:14px;max-width:520px"></div><div id="rec-error"></div>
             <div class="hrow g14" style="margin-top:28px"><button type="button" class="btn pri lg" id="rec-save">Add the result</button></div></div>`;
         $('rec-format').value = 'americano';
@@ -150,9 +172,10 @@ window.Recorder = (() => {
         const lost = tr.querySelector('[data-f=lost]');
         if (f !== 'lost' && lost.value !== r.lost) lost.value = r.lost;
         tr.querySelector('.rec-diff').textContent = diffOf(r);
-        preview();
+        preview(+tr.dataset.i);
     });
     root.addEventListener('focusout', e => {
+        if (e.target.matches('#rec-body .in:not(.rec-name)')) return preview();
         if (!e.target.classList.contains('rec-name')) return;
         e.target.value = titleCaseName(e.target.value);
         rows[+e.target.closest('tr').dataset.i].name = e.target.value;
@@ -169,5 +192,5 @@ window.Recorder = (() => {
     root.addEventListener('click', e => { if (e.target.closest('#rec-save')) save(); });
 
     // What was typed stays while you look at another page.
-    return { open: () => { if (!$('rec-table')) draw(); $('rec-date').max = K.today(); } };
+    return { open: () => { if (!$('rec-table')) draw(); $('rec-date').max = K.today(); $('rec-date').min = K.earliest(); } };
 })();

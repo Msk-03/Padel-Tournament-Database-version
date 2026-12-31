@@ -18,7 +18,7 @@ window.ProfilePage = (() => {
     const record = x => `${x.wins} won, ${x.ties} tied, ${x.losses} lost`;
     const base = () => `#/${ui.kind === 'team' ? 'pairs' : 'players'}/${encodeURIComponent(ui.key)}`;
     const ordinal = n => PLACE[n] || n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
-    const signedAvg = n => (Math.abs(n) < .005 ? '0' : `${n > 0 ? '+' : '−'}${K.average(Math.abs(n))}`);
+    const signedAvg = n => (Math.abs(n) < .005 ? '0.00' : `${n > 0 ? '+' : '−'}${K.average(Math.abs(n))}`);
 
     /* ---------- top: name, sentence, three figures, shelf ---------- */
     function top(r, rows) {
@@ -80,7 +80,7 @@ window.ProfilePage = (() => {
             if (p && room > 40) out += text(((i + j + 1) / 2) * step + 6, h - 6, room > 96 ? `${p.d} ${K.MONTHS[p.m - 1]}` : `${p.d} ${K.shortMonth(list[i].date)}`, 14);
             i = j + 1;
         }
-        return svg(w, h, `Matches against ${name}, oldest first: ${list.map(m => (m.diff ? `${m.diff > 0 ? 'won' : 'lost'} by ${m.margin}` : 'tied')).join(', ')}`, out);
+        return svg(w, h, `Matches against ${name}, oldest first: ${list.map(m => (m.diff ? `${m.diff > 0 ? 'won' : 'lost'} by ${Math.abs(m.diff)}` : 'tied')).join(', ')}`, out);
     }
     const plot = (id, draw) => { plots[id] = draw; return `<div data-plot="${id}"></div>`; };
     function draw() {
@@ -94,7 +94,7 @@ window.ProfilePage = (() => {
     const side = (s, first) => (s.players.length ? [...s.players].sort((a, b) => (b === first) - (a === first)).map(k => esc(nameOf(k))).join('<br>') : esc(s.label));
     function log(list, id) {
         const n = ui.more[id] || 8, rows = [...list].reverse().slice(0, n);
-        return `<div class="mlog">${rows.map(m => { const p = K.parts(m.date); return `<div class="match"><span class="mc">${p ? `${p.d} ${K.shortMonth(m.date)}` : ''}</span><div class="mt1${m.diff > 0 ? ' wn' : ''}">${side(m.mine, ui.key)}</div><div class="ms"><b class="${m.diff > 0 ? 'wn' : ''}">${m.scored}</b><b class="${m.diff < 0 ? 'wn' : ''}">${m.conceded}</b></div><div class="mt2${m.diff < 0 ? ' wn' : ''}">${side(m.theirs, ui.open)}</div></div>`; }).join('')}${list.length > n ? `<button type="button" class="link" style="margin-top:14px" data-more="${id}">Show more of ${games(list.length)}</button>` : ''}</div>`;
+        return `<div class="mlog">${rows.map(m => { const p = K.parts(m.date); return `<div class="match"><span class="mc">${p ? `${p.d} ${K.shortMonth(m.date)}` : ''}</span><div class="mt1${m.diff > 0 ? ' wn' : ''}">${side(m.mine, ui.key)}</div><div class="ms"><b class="${m.diff > 0 ? 'wn' : ''}">${m.mine.score}</b><b class="${m.diff < 0 ? 'wn' : ''}">${m.theirs.score}</b></div><div class="mt2${m.diff < 0 ? ' wn' : ''}">${side(m.theirs, ui.open)}</div></div>`; }).join('')}${list.length > n ? `<button type="button" class="link" style="margin-top:14px" data-more="${id}">Show more of ${games(list.length)}</button>` : ''}</div>`;
     }
     const empty = (title, line) => `<div class="empty" style="margin-top:28px"><b>${title}</b>${line}</div>`;
     function shortfall() {
@@ -106,13 +106,12 @@ window.ProfilePage = (() => {
     /* ---------- Form ---------- */
     function form(r) {
         const s = A.summary(load(), ui.key, scope()), months = A.trend(load(), ui.key, ui.matches), good = months.filter(m => m.stats), rate = ui.line === 'winPct';
-        const lengths = [...new Set(good.flatMap(m => m.stats.lengths))].sort((a, b) => a - b);
-        const hint = [!rate && lengths.length > 1 ? `Matches were played to ${K.list(lengths.map(String)).replace(/ and (\d+)$/, ' or $1')} points. Longer ones push the average up.` : '', good.length < months.filter(m => m.matches).length ? `A month counts from ${A.MIN_TOURNAMENTS} tournaments.` : ''].filter(Boolean).join(' ');
+        const hint = [!rate && good.some(m => m.stats.lengths.some(n => n !== A.SCALE)) ? `Every match counts as one to ${A.SCALE} points, so months can be compared.` : '', good.length < months.filter(m => m.matches).length ? `A month counts from ${A.MIN_TOURNAMENTS} tournaments.` : ''].filter(Boolean).join(' ');
         const left = `<div><div class="hrow sb g16 wrap"><h2>${rate ? 'Matches won' : 'Points a match'}, by month</h2>${good.length ? `<button type="button" class="link" data-line="${rate ? 'avgScored' : 'winPct'}">${rate ? 'Show points a match' : 'Show matches won'}</button>` : ''}</div>
             ${good.length ? `${hint ? `<p class="hint" style="margin:6px 0 14px">${hint}</p>` : '<div style="height:14px"></div>'}${plot('months', w => monthChart(w, months))}` : `<div class="empty" style="margin-top:16px">Shows from the first month with ${A.MIN_TOURNAMENTS} tournaments.</div>`}</div>`;
         const rivals = s ? A.opponents(load(), ui.key, scope()).filter(x => x.enough) : [], best = rivals[0];
         const right = s ? `<div class="lead-in"><h2>${games(s.matches)}${s.matches < s.played ? ` <span class="hint" style="display:inline;font-weight:400">of ${s.played}</span>` : ''}</h2>${wtl(s)}
-            ${best ? `<div class="rival">${K.av(best.name, 48)}<div class="rn"><b>Closest rival: ${person(best.key, best.name).replace('<a ', '<a style="color:inherit;font-size:inherit;font-weight:inherit" ')}</b><span>Their ${games(best.matches)} ended ${K.average(best.avgMargin)} ${best.avgMargin === 1 ? 'point' : 'points'} apart on average.</span></div></div>${plot('rival', w => marginChart(w, best.list, best.name))}` : ''}</div>`
+            ${best ? `<div class="rival">${K.av(best.name, 48)}<div class="rn"><b>Closest rival: ${person(best.key, best.name).replace('<a ', '<a style="color:inherit;font-size:inherit;font-weight:inherit" ')}</b><span>Their ${games(best.matches)} ended ${K.average(best.avgMargin)} points apart on average.</span></div></div>${plot('rival', w => marginChart(w, best.list, best.name))}` : ''}</div>`
             : `<div>${shortfall().replace(' style="margin-top:28px"', '')}</div>`;
         return `<div class="pf-grid">${left}${right}${good.length > 1 ? compare(good) : ''}${tournaments(r)}</div>`;
     }
@@ -121,13 +120,15 @@ window.ProfilePage = (() => {
         if (!has(ui.a)) ui.a = start.a;
         if (!has(ui.b) || ui.b === ui.a) ui.b = has(start.b) && start.b !== ui.a ? start.b : good.map(g => g.month).filter(m => m !== ui.a).pop();
         const { a, b, change: c } = A.compare(load(), ui.key, ui.a, ui.b, ui.matches);
-        const pick = (id, v, no) => `<span class="k sel s"><select data-pick="${id}" aria-label="${id === 'a' ? 'Month' : 'Compare with'}">${[...good].reverse().filter(g => g.month !== no).map(g => `<option value="${g.month}"${g.month === v ? ' selected' : ''}>${phone.matches ? K.shortMonth(g.month + '-01') : K.month(g.month)}</option>`).join('')}</select>${icon('chevron-down', 18)}</span>`;
-        const rows = [['Points a match', 'avgScored', K.average, signedAvg], ['Points lost a match', 'avgConceded', K.average, signedAvg], ['Won', 'winPct', pct, n => (Math.round(n) ? `${K.signed(Math.round(n))}%` : '0')], ['Matches', 'matches', String, n => K.signed(K.whole(n))], ['Point difference', 'net', n => K.signed(K.whole(n)), n => K.signed(K.whole(n))]];
-        return `<div><h2>Compare two months</h2><table class="cmp"><thead><tr><th></th><th>${pick('a', ui.a, ui.b)}</th><th>${pick('b', ui.b, ui.a)}</th><th>Change</th></tr></thead><tbody>${rows.map(([t, k, f, d]) => `<tr><td>${t}</td><td>${a ? f(a[k]) : '–'}</td><td>${b ? f(b[k]) : '–'}</td><td>${c ? d(c[k]) : '–'}</td></tr>`).join('')}</tbody></table>${a && b && a.lengths.join() !== b.lengths.join() ? `<p class="hint" style="margin-top:12px;font-size:15px">Matches were to ${K.list(a.lengths.map(String))} points in ${K.month(ui.a)} and ${K.list(b.lengths.map(String))} in ${K.month(ui.b)}, which changes the averages too.</p>` : ''}</div>`;
+        // On a phone the year only shows when the months are from more than one.
+        const years = new Set(good.map(g => g.month.slice(0, 4))).size > 1, short = m => K.shortMonth(m + '-01') + (years ? ` ${m.slice(0, 4)}` : '');
+        const pick = (id, v, no) => `<span class="k sel s"><select data-pick="${id}" aria-label="${id === 'a' ? 'Month' : 'Compare with'}">${[...good].reverse().filter(g => g.month !== no).map(g => `<option value="${g.month}"${g.month === v ? ' selected' : ''}>${phone.matches ? short(g.month) : K.month(g.month)}</option>`).join('')}</select>${icon('chevron-down', 18)}</span>`;
+        const rows = [['Points a match', 'avgScored', K.average, signedAvg], ['Points lost a match', 'avgConceded', K.average, signedAvg], ['Won', 'winPct', pct, n => { const v = Math.round(n); return `${K.signed(v)} ${Math.abs(v) === 1 ? 'point' : 'points'}`; }], ['Matches', 'matches', String, n => K.signed(K.whole(n))], ['Point difference', 'net', n => K.signed(K.whole(n)), n => K.signed(K.whole(n))]];
+        return `<div><h2>Compare two months</h2><table class="cmp"><thead><tr><th></th><th>${pick('a', ui.a, ui.b)}</th><th>${pick('b', ui.b, ui.a)}</th><th>Change</th></tr></thead><tbody>${rows.map(([t, k, f, d]) => `<tr><td>${t}</td><td>${a ? f(a[k]) : '–'}</td><td>${b ? f(b[k]) : '–'}</td><td>${c ? d(c[k]) : '–'}</td></tr>`).join('')}</tbody></table></div>`;
     }
     function tournaments(r) {
         const all = r.events0 || r.events, n = ui.more.t || 6;
-        return `<div><h2>Tournaments</h2><div class="col" style="margin-top:8px">${all.slice(0, n).map(e => { const t = getSavedTournaments().find(x => x.id === e.id) || { name: e.tName, date: e.date, format: e.format }, at = place(t); return `<a class="sr" style="min-height:58px" href="#/results/${encodeURIComponent(e.id)}"><b class="rk">${at || '–'}</b><span class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(K.listName(t))}</b><small class="mu" style="font-size:15px">${K.day(e.date)}, ${games(e.played)}</small></span><span class="n">${e.played ? K.average2(e.won / e.played) : '–'}</span></a>`; }).join('')}</div>${all.length > n ? `<button type="button" class="link" style="margin-top:16px" data-more="t">Show more of ${K.plural(all.length, 'tournament')}</button>` : ''}</div>`;
+        return `<div><h2>Tournaments</h2><div class="col" style="margin-top:8px">${all.slice(0, n).map(e => { const t = getSavedTournaments().find(x => x.id === e.id) || { name: e.tName, date: e.date, format: e.format }, at = place(t); return `<a class="sr" style="min-height:58px" href="#/results/${encodeURIComponent(e.id)}"><b class="rk">${at || '–'}</b><span class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(K.listName(t))}</b><small class="mu" style="font-size:15px">${K.day(e.date)}${K.game(t) ? `, ${K.game(t)}` : ''}, ${games(e.played)}</small></span><span class="n">${e.played ? K.average2(e.real / e.played) : '–'}</span></a>`; }).join('')}</div>${all.length > n ? `<button type="button" class="link" style="margin-top:16px" data-more="t">Show more of ${K.plural(all.length, 'tournament')}</button>` : ''}</div>`;
     }
     // This player's place in one tournament, shared places included.
     function place(t) {
@@ -141,25 +142,32 @@ window.ProfilePage = (() => {
         const n = ui.more.few || 5;
         return `<div class="mates">${list.map(row).join('')}</div>${few.length ? `<h2 style="margin-top:36px">Not enough matches yet</h2><p class="hint" style="margin:6px 0 16px">${word} are ranked from ${min} matches.</p><div class="mates">${few.slice(0, n).map(x => row(x, null)).join('')}</div>${few.length > n ? `<button type="button" class="link" style="margin-top:18px" data-more="few">Show all ${few.length}</button>` : ''}` : ''}`;
     }
-    const missing = s => { const n = s.matches - A.matchesOf(load(), ui.key, scope()).length; return n > 0 ? ` ${n === 1 ? 'One match is' : `${n} matches are`} left out: only the final table was saved.` : ''; };
+    // When the latest matches were all saved as final tables there are no pairings in them: look at all time instead.
+    function pairings() {
+        const f = scope();
+        if (ui.period !== 'latest' || !A.summary(load(), ui.key, f) || A.matchesOf(load(), ui.key, f).length) return { f, other: '' };
+        const all = { ...f, all: true };
+        return A.matchesOf(load(), ui.key, all).length ? { f: all, other: 'The latest matches were saved as final tables, without who played with whom, so this shows all time. ' } : { f, other: '' };
+    }
+    const missing = (s, f) => { const n = s.matches - A.matchesOf(load(), ui.key, f).length; return n > 0 ? ` ${n === 1 ? 'One match is' : `${n} matches are`} left out: only the final table was saved.` : ''; };
     const run = (n, r) => (!n ? '–' : `${n} ${({ W: 'won', L: 'lost', T: 'tied' })[r]}`);
     function teammates() {
-        const s = A.summary(load(), ui.key, scope()), min = A.minTogether(scope());
+        const { f, other } = pairings(), s = A.summary(load(), ui.key, f), min = A.minTogether(f);
         if (!s) return shortfall();
-        const all = A.teammates(load(), ui.key, scope()), good = all.filter(x => x.enough), few = all.filter(x => !x.enough).sort((a, b) => b.matches - a.matches || a.name.localeCompare(b.name)), best = good[0];
+        const all = A.teammates(load(), ui.key, f), good = all.filter(x => x.enough), few = all.filter(x => !x.enough).sort((a, b) => b.matches - a.matches || a.name.localeCompare(b.name)), best = good[0];
         if (!all.length) return empty('No teammates to show', 'Only the final tables of these tournaments were saved, without who played with whom.');
-        return `<div class="pf-people"><h2>${best ? `Best teammate: ${esc(best.name)}` : 'Teammates'}</h2><p class="hint" style="margin:6px 0 20px">Ranked by matches won together, then by points.${missing(s)} Press a name to see the matches.</p>${people(good, few, min, x => [[pct(x.winPct), 'won'], [x.matches, x.matches === 1 ? 'match' : 'matches'], [K.average2(x.avgScored), 'points'], [x.longest || '–', 'wins in a row']],
+        return `<div class="pf-people"><h2>${best ? `Best teammate: ${esc(best.name)}` : 'Teammates'}</h2><p class="hint" style="margin:6px 0 20px">${other}Ranked by matches won together, then by points.${missing(s, f)} Press a name to see the matches.</p>${people(good, few, min, x => [[pct(x.winPct), 'won'], [x.matches, x.matches === 1 ? 'match' : 'matches'], [K.average2(x.avgScored), 'points'], [x.longest || '–', x.longest === 1 ? 'win in a row' : 'wins in a row']],
             x => `<p class="hint mnote">${record(x)}. ${x.current > 1 ? `The last ${x.current} together were all ${({ W: 'won', L: 'lost', T: 'tied' })[x.currentResult]}. ` : ''}${person(x.key, `Open ${x.name}’s page`)}</p>${log(x.list, 'log')}`, 'Teammates')}</div>`;
     }
     function opponents() {
-        const s = A.summary(load(), ui.key, scope()), min = A.minAgainst(scope()), pair = ui.by === 'pair';
+        const { f, other } = pairings(), s = A.summary(load(), ui.key, f), min = A.minAgainst(f), pair = ui.by === 'pair';
         if (!s) return shortfall();
-        const all = A.opponents(load(), ui.key, scope(), ui.by), good = all.filter(x => x.enough), few = all.filter(x => !x.enough).sort((a, b) => b.matches - a.matches || a.name.localeCompare(b.name)), best = good[0];
+        const all = A.opponents(load(), ui.key, f, ui.by), good = all.filter(x => x.enough), few = all.filter(x => !x.enough).sort((a, b) => b.matches - a.matches || a.name.localeCompare(b.name)), best = good[0];
         const seg = `<div class="seg" role="group" aria-label="Show">${[['player', 'Players'], ['pair', 'Pairs']].map(([v, t]) => `<button type="button" data-by="${v}" aria-pressed="${ui.by === v}">${t}</button>`).join('')}</div>`;
-        const found = A.matchesOf(load(), ui.key, scope()), usual = found.length ? found.reduce((n, m) => n + m.margin, 0) / found.length : 0;
-        return `<div class="pf-people"><div class="hrow sb g16 wrap"><h2>${best ? `Closest ${pair ? 'rivals' : 'rival'}: ${esc(K.pair(best.name))}` : 'Opponents'}</h2>${seg}</div><p class="hint" style="margin:6px 0 20px">Closest first: the points between the two scores, whoever won.${best ? ` Against everyone the average is ${K.average(usual)}.` : ''}${missing(s)} Press a name to see the matches.</p>
-            ${all.length ? people(good, few, min, x => [[K.average2(x.avgMargin), x.avgMargin === 1 ? 'point apart' : 'points apart', 'apart'], [x.matches, x.matches === 1 ? 'match' : 'matches'], [pct(x.winPct), 'won'], [K.signed(K.whole(x.net)), 'difference']],
-                x => `<div class="mchart">${plot('m-' + x.key, w => marginChart(w, x.list, x.name))}</div><p class="hint mnote">${record(x)}, ${K.whole(x.scored)} points to ${K.whole(x.conceded)}.${pair ? '' : ` ${person(x.key, `Open ${x.name}’s page`)}`}</p>${log(x.list, 'log')}`, pair ? 'Pairs' : 'Opponents')
+        const found = A.matchesOf(load(), ui.key, f), usual = found.length ? found.reduce((n, m) => n + m.margin, 0) / found.length : 0;
+        return `<div class="pf-people"><div class="hrow sb g16 wrap"><h2>${best ? `Closest ${pair ? 'rivals' : 'rival'}: ${esc(K.pair(best.name))}` : 'Opponents'}</h2>${seg}</div><p class="hint" style="margin:6px 0 20px">${other}Closest first: the points between the two scores, whoever won.${best ? ` Against everyone the average is ${K.average(usual)}.` : ''}${missing(s, f)} Press a name to see the matches.</p>
+            ${all.length ? people(good, few, min, x => [[K.average2(x.avgMargin), 'points apart', 'apart'], [x.matches, x.matches === 1 ? 'match' : 'matches'], [pct(x.winPct), 'won'], [K.signed(K.whole(x.net)), 'difference']],
+                x => `<div class="mchart">${plot('m-' + x.key, w => marginChart(w, x.list, x.name))}</div><p class="hint mnote">${record(x)}, ${x.list.reduce((n, m) => n + m.mine.score, 0)} points to ${x.list.reduce((n, m) => n + m.theirs.score, 0)}.${pair ? '' : ` ${person(x.key, `Open ${x.name}’s page`)}`}</p>${log(x.list, 'log')}`, pair ? 'Pairs' : 'Opponents')
                 : empty('No opponents to show', found.length ? 'The other sides were saved under a team name. Try Pairs.' : 'Only the final tables of these tournaments were saved, without who played whom.')}</div>`;
     }
 
@@ -168,10 +176,10 @@ window.ProfilePage = (() => {
         const d = items => `<dl>${items.map(([t, x]) => `<dt>${t}</dt><dd>${x}</dd>`).join('')}</dl>`, i = load().info;
         const left = [i.tablesOnly ? `${K.plural(i.tablesOnly, 'tournament')} saved as a final table only: the results count, but not in Teammates and Opponents.` : '', i.flagged ? `${games(i.flagged)} with scores that don’t add up.` : '', i.teamNames.size ? `Results under a team name instead of two players: ${K.list([...i.teamNames].map(esc))}.` : ''].filter(Boolean);
         return `<div class="how" style="margin-top:32px">
-            <div class="k"><h2>The figures</h2>${d([['Points a match', 'All points won, divided by matches played. Both partners get the full score of their side. Rest points and court multipliers never count.'], ['Won', 'Matches won out of matches played. A tie counts as played, not as won.'], ['Point difference', 'Points won minus points lost.'], ['Titles', 'First places in finished tournaments. A shared first place counts for the player at the top of the table.']])}</div>
-            <div class="k"><h2>Which matches count</h2>${d([[`Latest ${A.MAX_MATCHES} matches`, `The normal view. It starts at ${A.MIN_MATCHES} matches, so everyone is compared on the same number.`], ['All time', `Every match, also from ${A.MIN_MATCHES} matches.`], ['One month', `From ${A.MIN_TOURNAMENTS} tournaments in that month. A tournament belongs to the date the organiser chose.`], ['Ranking', 'Points a match first, then matches won, then titles, then point difference.']])}</div>
+            <div class="k"><h2>The figures</h2>${d([['Points a match', 'All points won, divided by matches played. Both partners get the full score of their side. Rest points and court multipliers never count.'], [`Matches of other lengths`, `Every match counts as one to ${A.SCALE} points: 10 points out of 20 count as 8, and 6 out of 8 as 12. A tournament’s own table keeps the real scores.`], ['Won', 'Matches won out of matches played. A tie counts as played, not as won.'], ['Point difference', 'Points won minus points lost.'], ['Titles', 'First places in finished tournaments. When first place is shared, everyone who shares it gets the title.']])}</div>
+            <div class="k"><h2>Which matches count</h2>${d([[`Latest ${A.MAX_MATCHES} matches`, `The normal view. It starts at ${A.MIN_MATCHES} matches. Older tournaments saved as a final table can’t be split, so for some players a few less than ${A.MAX_MATCHES} count. The number stands beside each name.`], ['All time', `Every match, also from ${A.MIN_MATCHES} matches.`], ['A month or chosen dates', `From ${A.MIN_TOURNAMENTS} tournaments in that time. A tournament belongs to the date the organiser chose.`], ['Ranking', 'Points a match first, then matches won, then point difference. Players who are equal in all three share the place.']])}</div>
             <div class="k"><h2>Teammates and opponents</h2>${d([['Best teammate', `The highest share of matches won together, then the most points a match, then the longest run of wins. From ${A.MIN_PAIR} matches together.`], ['Closest rival', `The fewest points between the two scores on average, whoever won. From ${A.MIN_PAIR} matches against each other.`]])}</div>
-            <div class="k"><h2>Skill</h2>${d([['A number from 0 to 10', 'Matches won count for 40%, the share of points won for 25%, titles for 25% and top-three places for 10%. It uses the last 4 months, newest tournaments first, up to 30 matches, and starts at 20 matches. It doesn’t change the ranking.']])}${left.length ? `<h2 style="margin-top:26px">Left out</h2><p class="hint" style="margin-top:10px;line-height:1.5">${left.join(' ')}</p>` : ''}</div></div>`;
+            <div class="k"><h2>Skill</h2>${d([['A number from 0 to 10', 'Matches won count for 40%, the share of points won for 25%, titles for 25% and top-three places for 10%. It uses the latest matches in the same way as the ranking, up to 30, from the last 4 months, and starts at 20 matches. It doesn’t change the ranking.']])}${left.length ? `<h2 style="margin-top:26px">Left out</h2><p class="hint" style="margin-top:10px;line-height:1.5">${left.join(' ')}</p>` : ''}</div></div>`;
     }
 
     /* ---------- the page ---------- */

@@ -22,7 +22,7 @@ async function rerank(sql) {
     const table = rankParticipants(people, t.format), at = rankPlaces(table, t.format);
     table.forEach((p, i) => {
       const key = nameKey(p.name);
-      if (!seen.has(key)) { seen.add(key); ranks.push({ key, rank: i + 1, name: String(p.name).trim() }); }
+      if (!seen.has(key)) { seen.add(key); ranks.push({ key, rank: at[i], name: String(p.name).trim() }); }
     });
     const changed = await sql`
       UPDATE tournament_entries e SET final_rank = r.rank

@@ -39,8 +39,9 @@ function standingsComparator(fmt) {
 }
 function rankStandings(list, fmt) { return [...(list || [])].sort(standingsComparator(fmt)); }
 
-// Rating: a player's finished tournaments from the last 4 months, newest first, until 30 matches
-// are covered. Under 20 matches there is no rating. Team results count for both partners.
+// Rating: a player's latest 30 matches (counted like the ranking, see takeLatest in analysis.js) from
+// finished tournaments of the last 4 months. Under 20 matches there is no rating. Team results count
+// for both partners. Everyone who shares first place gets the title.
 //   40% win rate · 25% share of points won · 25% title rate · 10% podium rate
 (g => {
     const MIN_MATCHES = 20, MAX_MATCHES = 30, MONTHS = 4;
@@ -50,8 +51,8 @@ function rankStandings(list, fmt) { return [...(list || [])].sort(standingsCompa
     const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
     // Map of player (name in lower case) → { rating: number | null, matches }
-    // Average points as shown: up to two decimals.
-    const average = n => String(Math.round((Number(n) || 0) * 100 + 1e-7) / 100);
+    // Average points as shown: always two decimals.
+    const average = n => (Math.round((Number(n) || 0) * 100 + 1e-7) / 100).toFixed(2);
 
     // The position of each entry of an already sorted table. Equal average points share a position
     // (1, 1, 3); win %, titles and difference then only decide the order they are listed in.
@@ -72,30 +73,32 @@ function rankStandings(list, fmt) { return [...(list || [])].sort(standingsCompa
         const since = iso(new Date(now.getFullYear(), now.getMonth() - MONTHS, now.getDate())), today = iso(now);
         const events = new Map();
         const recent = tournaments.filter(t => t.isFinished && t.date >= since && t.date <= today)
-            .sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)));
+            .sort(g.Analysis.newestFirst);
         for (const t of recent) {
-            const seen = new Set();
-            g.rankStandings(t.participants || [], t.format).forEach((p, i) => {
+            const seen = new Set(), team = TEAM_FORMATS.includes(t.format), order = g.rankStandings(t.participants || [], t.format), at = places(order, t.format);
+            const read = g.Analysis.readMatches(t).matches, scale = g.Analysis.scaleOf(t.maxPoints);
+            order.forEach((p, i) => {
                 const played = p.roundsPlayed || (p.wins || 0) + (p.ties || 0) + (p.losses || 0);
                 if (!played) return;
                 const won = typeof p.rawPoints === 'number' ? p.rawPoints : p.points || 0;
                 const lost = typeof p.rawPointsLost === 'number' ? p.rawPointsLost : Math.max(0, played * (t.maxPoints || 16) - won);
-                for (const k of TEAM_FORMATS.includes(t.format) ? members(p.name) : [key(p.name)]) {
+                const matches = g.Analysis.matchesFor(read, p.name, team);
+                for (const k of team ? members(p.name) : [key(p.name)]) {
                     if (!k || seen.has(k)) continue;
                     seen.add(k);
                     if (!events.has(k)) events.set(k, []);
-                    events.get(k).push({ played, wins: p.wins || 0, won, lost, title: i === 0 ? 1 : 0, podium: i < 3 ? 1 : 0 });
+                    events.get(k).push({ played, wins: p.wins || 0, won: won * scale, lost: lost * scale, list: matches, title: at[i] === 1 ? 1 : 0, podium: at[i] <= 3 ? 1 : 0 });
                 }
             });
         }
         const out = new Map();
         events.forEach((list, k) => {
             const sum = { n: 0, played: 0, wins: 0, won: 0, lost: 0, title: 0, podium: 0 };
-            for (const e of list) {
-                if (sum.played >= MAX_MATCHES) break;
+            for (const e of g.Analysis.takeLatest(list, MAX_MATCHES)) {
                 sum.n++;
                 for (const f of ['played', 'wins', 'won', 'lost', 'title', 'podium']) sum[f] += e[f];
             }
+            if (!sum.played) { out.set(k, { rating: null, matches: 0 }); return; }
             const score = 0.4 * (sum.wins / sum.played) + 0.25 * (sum.won + sum.lost ? sum.won / (sum.won + sum.lost) : 0)
                 + 0.25 * (sum.title / sum.n) + 0.1 * (sum.podium / sum.n);
             out.set(k, { rating: sum.played >= MIN_MATCHES ? Math.round(score * 100) / 10 : null, matches: sum.played });
@@ -103,14 +106,14 @@ function rankStandings(list, fmt) { return [...(list || [])].sort(standingsCompa
         return out;
     }
 
-    // Tournaments won by each name, for the tie-break. Team titles belong to the team.
+    // Tournaments won by each name, shared ones included, for the tie-break. Team titles belong to the team.
     function titles(tournaments, isTeam, before = '9999') {
         const out = new Map();
         for (const t of tournaments) {
             if (!t.isFinished || TEAM_FORMATS.includes(t.format) !== isTeam || !(t.date < before)) continue;
-            const first = g.rankStandings(t.participants || [], t.format)[0];
+            const order = g.rankStandings(t.participants || [], t.format), first = order[0];
             const played = first && (first.roundsPlayed || (first.wins || 0) + (first.ties || 0) + (first.losses || 0));
-            if (played) out.set(key(first.name), (out.get(key(first.name)) || 0) + 1);
+            if (played) winners(order, t.format).forEach(p => out.set(key(p.name), (out.get(key(p.name)) || 0) + 1));
         }
         return out;
     }

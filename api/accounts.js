@@ -1,24 +1,19 @@
 // /api/accounts — master only (master key, or the one master account).
 //   GET                                → every account
-//   POST {name, password, role}        → create (password is usually the player's phone number)
-//   PATCH {id, password?, role?, name?}→ reset the password (also unlocks), change the role, or follow a
-//                                        player whose name changed (merged with another name)
+//   POST {name, role}                  → create; the answer holds a one-time `code` for the first login
+//   PATCH {id, reset?, role?, name?}   → reset: a new one-time code (also unlocks and logs out), change the
+//                                        role, or follow a player whose name changed (merged with another)
+// A code is only in that one answer: the database keeps a hash of it.
 //   DELETE ?id=n                       → remove the account and log it out everywhere
 import { getSql, json, route, requireMaster, accountOf, nameKey, HttpError } from './_lib/db.js';
-import { hashPassword, normalizePassword } from './_lib/auth.js';
+import { hashPassword, newCode, plainCode, CODE_DAYS } from './_lib/auth.js';
 
 const ROLES = ['organiser', 'master'];
 const text = v => globalThis.cleanText(String(v ?? '')).trim().replace(/\s+/g, ' ').slice(0, 120);
 
 async function list(sql) {
-  const rows = await sql`SELECT id, name, role, must_change, last_login, (locked_until > now()) AS locked FROM accounts ORDER BY name_key`;
-  return rows.map(r => ({ id: r.id, name: r.name, role: r.role, mustChange: r.must_change, locked: Boolean(r.locked), lastLogin: r.last_login }));
-}
-
-function checkPassword(value) {
-  const password = normalizePassword(String(value ?? '').slice(0, 200));
-  if (password.length < 6) throw new HttpError(400, 'The password (phone number) needs at least 6 characters.');
-  return password;
+  const rows = await sql`SELECT id, name, role, must_change, (must_change AND (code_expires IS NULL OR code_expires < now())) AS needs_code, last_login, (locked_until > now()) AS locked FROM accounts ORDER BY name_key`;
+  return rows.map(r => ({ id: r.id, name: r.name, role: r.role, mustChange: r.must_change, needsCode: Boolean(r.needs_code), locked: Boolean(r.locked), lastLogin: r.last_login }));
 }
 
 async function checkRole(sql, role, ownId = 0) {
@@ -47,12 +42,13 @@ export default {
     if (request.method === 'POST') {
       const name = text(body.name);
       if (!name) throw new HttpError(400, 'Choose a player.');
-      const password = checkPassword(body.password);
       const role = await checkRole(sql, body.role);
       const [there] = await sql`SELECT id FROM accounts WHERE name_key = ${nameKey(name)}`;
       if (there) throw new HttpError(409, `${name} already has an account.`);
-      await sql`INSERT INTO accounts (name_key, name, role, pass_hash) VALUES (${nameKey(name)}, ${name}, ${role}, ${await hashPassword(password)})`;
-      return json({ accounts: await list(sql) });
+      const code = newCode();
+      await sql`INSERT INTO accounts (name_key, name, role, pass_hash, code_expires)
+                VALUES (${nameKey(name)}, ${name}, ${role}, ${await hashPassword(plainCode(code))}, now() + make_interval(days => ${CODE_DAYS}))`;
+      return json({ accounts: await list(sql), code });
     }
     if (request.method === 'PATCH') {
       const id = Number(body.id) || 0;
@@ -66,11 +62,13 @@ export default {
         if (there) throw new HttpError(409, `${name} already has an account.`);
         await sql`UPDATE accounts SET name = ${name}, name_key = ${nameKey(name)} WHERE id = ${id}`;
       }
-      if (body.password !== undefined) {
-        await sql`UPDATE accounts SET pass_hash = ${await hashPassword(checkPassword(body.password))}, must_change = true, failed = 0, locked_until = NULL WHERE id = ${id}`;
+      let code;
+      if (body.reset) {
+        code = newCode();
+        await sql`UPDATE accounts SET pass_hash = ${await hashPassword(plainCode(code))}, code_expires = now() + make_interval(days => ${CODE_DAYS}), must_change = true, failed = 0, locked_until = NULL WHERE id = ${id}`;
         await sql`DELETE FROM sessions WHERE account_id = ${id}`;
       }
-      return json({ accounts: await list(sql) });
+      return json({ accounts: await list(sql), code });
     }
     return json({ error: 'Method not allowed' }, 405);
   })

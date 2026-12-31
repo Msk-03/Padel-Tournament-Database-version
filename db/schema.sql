@@ -148,6 +148,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   );
 
 CREATE UNIQUE INDEX IF NOT EXISTS accounts_one_master ON accounts (role) WHERE role = 'master';
+-- v2.2: one-time code for the first login.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS code_expires TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,

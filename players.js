@@ -7,20 +7,23 @@ window.Players = (() => {
     const root = $('players-screen');
     const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
     const ui = { span: 'latest', from: '', to: '', preset: 'latest', kind: 'player', group: 'main', includeUnfinished: false, query: '', sort: 'rank', dir: 1 };
-    // Who is ranked, and which matches count (the same rules as the Analysis page, see analysis.js):
+    // The leaderboard: who is ranked, and which matches count (the same rules as a player's page, see analysis.js):
     //   latest      – the main view: from 30 matches, and only the latest 30 count
     //   all         – all time: from 30 matches, every match counts
-    //   one month   – from 2 tournaments in that month
-    //   other dates – from 30 matches in that period
-    // "All players" also lists the others, without a rank or figures (except for other dates).
-    // Titles, podiums and best finish are career totals, or those of the period when dates are chosen.
+    //   last 3 or 6 months, this year – from 30 matches in that period
+    //   one month, or chosen dates    – from 2 tournaments in that period
+    // Every match counts as one to 16 points. "Everyone" lists all players of the period by name, without
+    // ranks; those below the limit show no averages. Titles, podiums and best finish are career totals, or
+    // those of the period when there is one. A shared first place is a title for everyone who shares it.
     const minMatches = () => (typeof window.PLAYER_MIN_MATCHES === 'number' ? window.PLAYER_MIN_MATCHES : Analysis.MIN_MATCHES);
     const lastDay = d => { const [y, m] = d.split('-').map(Number), e = new Date(y, m, 0); return `${d.slice(0, 7)}-${String(e.getDate()).padStart(2, '0')}`; };
-    const scope = () => (!ui.from && !ui.to ? ui.span : /-01$/.test(ui.from) && ui.to === lastDay(ui.from) ? 'month' : 'range');
-    const need = n => (scope() === 'month' ? `${Analysis.MIN_TOURNAMENTS}+ tournaments` : `${n}+ matches`);
+    // 'latest' and 'all', or a period with its own dates: does it need tournaments or matches?
+    const dated = () => !!(ui.from || ui.to);
+    const byTournaments = () => dated() && /month$|^custom$/.test(ui.preset);
+    const limitText = () => (byTournaments() ? K.plural(Analysis.MIN_TOURNAMENTS, 'tournament') : K.plural(minMatches(), 'match', 'matches'));
 
     // Exact points for sums and ranking; whole numbers (nearest) on screen, exact value on hover.
-    const exact = n => Math.round((Number(n) || 0) * 10000) / 10000;
+    const exact = n => Math.round((Number(n) || 0) * 1e8) / 1e8;
     const show = K.whole;
     const keyOf = s => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -33,13 +36,12 @@ window.Players = (() => {
     function compute() {
         const people = new Map();
         const kindsSeen = new Set();
-        const span = scope();
         for (const t of getSavedTournaments()) {
             const kind = TEAM_FORMATS.includes(t.format) ? 'team' : 'player';
             kindsSeen.add(kind);
             if (kind !== ui.kind || (!t.isFinished && !ui.includeUnfinished)) continue;
             if ((ui.from && (t.date || '') < ui.from) || (ui.to && (t.date || '9999') > ui.to)) continue;
-            const order = ranked(t), seen = new Set();
+            const order = ranked(t), at = Rating.places(order, t.format), seen = new Set(), scale = Analysis.scaleOf(t.maxPoints);
             const read = Analysis.readMatches(t).matches;
             // 1.0x points: match points with no multipliers and no rest points. Older saves without
             // rawPoints: total points minus rest awards from the match history.
@@ -60,7 +62,7 @@ window.Players = (() => {
                 if ((t.date || '') >= rec.lastDate) { rec.lastDate = t.date || ''; rec.name = titleCaseName(p.name); }
                 rec.events.push({
                     id: t.id, tName: t.name, date: t.date || '', format: t.format, finished: !!t.isFinished,
-                    rank: i + 1, field: order.length, won: rawOf(p), lost: rawLostOf(p), list: Analysis.matchesFor(read, p.name, kind === 'team'),
+                    rank: at[i], field: order.length, real: rawOf(p), won: rawOf(p) * scale, lost: rawLostOf(p) * scale, list: Analysis.matchesFor(read, p.name, kind === 'team'),
                     played: matchesPlayed(p), wins: p.wins || 0, ties: p.ties || 0, losses: p.losses || 0
                 });
             });
@@ -69,16 +71,16 @@ window.Players = (() => {
         const rows = [...people.values()].map(r => {
             r.events.sort(Analysis.newestFirst);
             const allPlayed = r.events.reduce((n, e) => n + e.played, 0), entered = r.events.filter(e => e.played).length;
-            const enough = span === 'month' ? entered >= Analysis.MIN_TOURNAMENTS : allPlayed >= minMatches();
+            const enough = byTournaments() ? entered >= Analysis.MIN_TOURNAMENTS : allPlayed >= minMatches();
             // Latest matches: an older tournament can count for its last matches only.
-            const events = span === 'latest' && enough ? Analysis.takeLatest(r.events) : r.events;
+            const events = !dated() && ui.span === 'latest' && enough ? Analysis.takeLatest(r.events) : r.events;
             const sum = f => exact(events.reduce((n, e) => n + e[f], 0));
             const wins = sum('wins'), ties = sum('ties'), losses = sum('losses'), decided = wins + ties + losses;
             const fin = r.events.filter(e => e.finished);   // titles and finishes: every tournament of the period, or the whole career
             return {
                 ...r, events, enough, finals: fin.length,
-                ranked: enough || span === 'range',
-                tournaments: r.events.length,   // tournaments and matches played in all; `counted` is what the figures use
+                ranked: enough,
+                tournaments: r.events.length,   // tournaments and matches played; `counted` is how many matches the figures use
                 played: allPlayed, counted: sum('played'), entered,
                 rating: r.kind === 'player' && ratings.has(r.key) ? ratings.get(r.key).rating : null,
                 streak: Math.max(0, ...events.map(e => Analysis.streaks(e.list.map(m => m.result)).longest)),
@@ -87,87 +89,141 @@ window.Players = (() => {
                 wins, ties, losses,
                 winPct: decided ? (100 * wins) / decided : 0,
                 avg: sum('played') ? exact(sum('won') / sum('played')) : 0,
-                // Actual match points (no rest points, no multipliers).
-                points: sum('won'), lost: sum('lost'), diff: show(sum('won')) - show(sum('lost')),
+                // Match points on the common scale (no rest points, no multipliers).
+                points: sum('won'), lost: sum('lost'), net: exact(sum('won') - sum('lost')), diff: show(sum('won') - sum('lost')),
                 best: fin.some(e => e.played) ? Math.min(...fin.filter(e => e.played).map(e => e.rank)) : null
             };
         });
         return { rows, kindsSeen };
     }
 
-    // Sort by a column. 'rank' is the official order.
-    // Official order, 1st to last: best average points, then win %, then titles, then points difference.
-    function officialOrder(a, b) {
-        return (b.avg - a.avg) || (b.winPct - a.winPct) ||
-               (b.titles - a.titles) ||
-               (b.diff - a.diff) ||
-               a.name.localeCompare(b.name);
+    // The official order: best average, then win %, then points difference. Equal in all three: the same rank.
+    const apart = (x, y) => (Math.abs(x - y) > 1e-6 ? x - y : 0);
+    const officialOrder = (a, b) => apart(b.avg, a.avg) || apart(b.winPct, a.winPct) || apart(b.net, a.net);
+    // Gives everyone on the leaderboard a rank (1, 1, 3) and returns them in that order.
+    function rankAll(rows) {
+        const list = rows.filter(r => r.ranked).sort((a, b) => officialOrder(a, b) || a.name.localeCompare(b.name));
+        list.forEach((r, i) => { r.rank = i && !officialOrder(list[i - 1], r) ? list[i - 1].rank : i + 1; });
+        return list;
     }
-
 
     /* ---------- the page ---------- */
-    const COLUMNS = [['rank', 'p-avg', 'Points a match'], ['winPct', 'p-win', 'Won'], ['titles', 'p-tit', 'Titles'], ['played', 'p-num', 'Matches']];
-    function sorted(rows) {
-        const d = ui.dir, k = ui.sort;
-        return rows.sort((a, b) => (b.ranked - a.ranked) || (!a.ranked ? b.played - a.played || a.name.localeCompare(b.name) : k === 'rank' ? d * (a.rank - b.rank) : d * (a[k] - b[k]) || a.rank - b.rank));
-    }
+    // The leaderboard's columns; on a phone, the choices of "Sort by". [field, class, name, value, short name]
+    const COLUMNS = [['rank', 'p-avg', 'Points a match', r => K.average2(r.avg), ''], ['winPct', 'p-win', 'Won', r => `${r.winPct.toFixed(0)}%`, 'won'], ['titles', 'p-tit', 'Titles', r => r.titles, r => (r.titles === 1 ? 'title' : 'titles')], ['counted', 'p-num', 'Matches', r => r.counted, r => (r.counted === 1 ? 'match' : 'matches')]];
+    const sorted = rows => [...rows].sort((a, b) => (ui.sort === 'rank' ? ui.dir * (a.rank - b.rank) : ui.dir * (a[ui.sort] - b[ui.sort])) || a.rank - b.rank || a.name.localeCompare(b.name));
     const link = r => `#/${r.kind === 'team' ? 'pairs' : 'players'}/${encodeURIComponent(r.key)}`;
     const profileOf = r => (CloudSync.getProfile ? CloudSync.getProfile(r.kind, r.key) : null);
-    const fewText = r => (scope() === 'month' ? `${K.plural(r.entered, 'tournament')} this month, ranked from ${Analysis.MIN_TOURNAMENTS}` : `${K.plural(r.played, 'match', 'matches')}, ranked from ${minMatches()}`);
+    const games = n => K.plural(n, 'match', 'matches');
+    const unit = () => (ui.kind === 'team' ? 'pair' : 'player');
 
-    function podium(rows) {
-        const top = rows.filter(r => r.ranked).sort((a, b) => a.rank - b.rank).slice(0, 3);
+    function podium(list) {
+        const top = list.filter(r => r.rank <= 3).slice(0, 5);
         if (!top.length) return '';
         const art = `podium:${top.map(r => r.rank).join(',')}`, { heads } = Art.get(art);
-        return `<div class="pod3">${Art.img(art)}${top.map((r, i) => `<a class="pn xl" href="${link(r)}" style="left:${(heads[i][0] / 6.9).toFixed(2)}%;top:${(heads[i][1] / 4.6).toFixed(2)}%"><b>${esc(K.pair(r.name))}</b><span>${K.average2(r.avg)}</span></a>`).join('')}</div>`;
+        return `<div class="pod3">${Art.img(art)}${top.map((r, i) => `<a class="pn${top.length > 3 ? '' : ' xl'}" href="${link(r)}" style="left:${(heads[i][0] / 6.9).toFixed(2)}%;top:${(heads[i][1] / 4.6).toFixed(2)}%"><b>${esc(K.pair(r.name))}</b><span>${K.average2(r.avg)}</span></a>`).join('')}</div>`;
     }
     function row(r) {
-        const prof = profileOf(r), few = !r.ranked;
-        return `<a class="k row p" href="${link(r)}"><b class="rk">${r.ranked ? r.rank : '–'}</b>${K.av(r.name, 40, r.kind)}<span class="p-name">${esc(K.pair(r.name))}${prof && prof.nickname ? ` <span class="few only-wide" style="display:inline;font-weight:400">“${esc(prof.nickname)}”</span>` : ''}<small class="only-phone" style="font-size:15px">${few ? fewText(r) : `${r.winPct.toFixed(0)}% won`}</small></span>
-            ${few ? `<span class="few only-wide" style="display:block">${fewText(r)}${r.titles ? `, ${K.plural(r.titles, 'title')}` : ''}</span>` : `<span class="p-avg" style="color:var(--ink)">${K.average2(r.avg)}</span><span class="p-win">${r.winPct.toFixed(0)}%</span><span class="p-tit">${r.titles}</span><span class="p-num">${r.played}</span><span class="val"><b>${K.average2(r.avg)}</b></span>`}</a>`;
+        const prof = profileOf(r), board = ui.group === 'main', col = COLUMNS.find(c => c[0] === (board ? ui.sort : 'rank')), word = c => (typeof c[4] === 'function' ? c[4](r) : c[4]);
+        // What a phone shows under the name: the figures that are not at the end of the row.
+        const small = !r.ranked ? games(r.played) : [ui.sort !== 'winPct' || !board ? `${r.winPct.toFixed(0)}% won` : '', ui.sort !== 'counted' || !board ? games(r.counted) : ''].filter(Boolean).join(', ');
+        const cell = c => (r.ranked || c[0] === 'titles' ? c[3](r) : c[0] === 'counted' ? r.played : '–');
+        return `<a class="k row p" href="${link(r)}">${board ? `<b class="rk">${r.rank}</b>` : ''}${K.av(r.name, 40, r.kind)}<span class="p-name">${esc(K.pair(r.name))}${prof && prof.nickname ? ` <span class="few only-wide" style="display:inline;font-weight:400">“${esc(prof.nickname)}”</span>` : ''}<small class="only-phone">${small}</small></span>
+            ${COLUMNS.map(c => `<span class="${c[1]}">${cell(c)}</span>`).join('')}<span class="val"><b>${cell(col)}</b>${word(col) ? `<span>${word(col)}</span>` : ''}</span></a>`;
     }
-    function note(min) {
-        const span = scope(), unit = ui.kind === 'team' ? 'pairs' : 'players';
-        const which = span === 'latest' ? ` Each ${ui.kind === 'team' ? 'pair' : 'player'}’s latest ${Analysis.MAX_MATCHES} matches count; titles and matches are career totals.` : span === 'all' ? ' Every match counts.' : span === 'month' ? ' Only that month counts.' : ` Tournaments ${periodText()} count.`;
-        return `Ranked by average points a match. Only ${unit} with ${span === 'month' ? `${Analysis.MIN_TOURNAMENTS} or more tournaments that month` : `${min} or more matches`} are ranked, so one good night doesn’t win it.${which}`;
+    // Someone who was searched for but is not in the list: why, and the way to their page.
+    function absent(r, now) {
+        const why = !now ? (r.played ? (dated() ? 'Didn’t play in this period' : 'No finished tournament yet') : 'Hasn’t played yet')
+            : `${byTournaments() ? K.plural(now.entered, 'tournament') : games(now.played)}${dated() ? ' in this period' : ' so far'}. The leaderboard starts at ${byTournaments() ? Analysis.MIN_TOURNAMENTS : minMatches()}.`;
+        return `<a class="k row p away" href="${link(r)}">${K.av(r.name, 40, r.kind)}<span class="p-name">${esc(K.pair(r.name))}<small>${why}</small></span><span class="mu">${icon('chevron-right')}</span></a>`;
     }
-    function periodText() {
-        return ui.from && ui.to ? `from ${K.day(ui.from)} to ${K.day(ui.to)}` : ui.from ? `from ${K.day(ui.from)}` : ui.to ? `up to ${K.day(ui.to)}` : 'on any date';
+    function note() {
+        const scale = ` Every match counts as one to ${Analysis.SCALE} points.`;
+        if (ui.group === 'all') return `Everyone who played ${dated() ? periodText() : 'a finished tournament'}, A to Z. Averages show from ${limitText()}.${scale}`;
+        const which = dated() ? ` Tournaments ${periodText()} count.` : ui.span === 'all' ? ' All their matches are included.' : ` Each ${unit()}’s latest ${Analysis.MAX_MATCHES} matches count, or a few less when an older tournament was saved as a final table, which can’t be split. Titles are career totals.`;
+        return `Ranked by average points a match, then matches won, then point difference. The leaderboard starts at ${limitText()}, so one good night doesn’t win it.${which}${scale}`;
     }
+    const periodText = () => (ui.from && ui.to ? `from ${K.day(ui.from)} to ${K.day(ui.to)}` : ui.from ? `from ${K.day(ui.from)}` : ui.to ? `up to ${K.day(ui.to)}` : 'on any date');
 
+    // The page has two parts. The top holds what is typed or chosen and is only drawn again when a choice
+    // changes, so a date or a name can be typed in peace; the list below follows every change.
     function render() {
         if (root.hidden) return;
         let { rows, kindsSeen } = compute();
         if (kindsSeen.size === 1 && !kindsSeen.has(ui.kind)) { ui.kind = [...kindsSeen][0]; rows = compute().rows; }
-        const min = minMatches(), all = rows;
-        rows = ui.group === 'main' ? rows.filter(r => r.enough) : rows;
-        rows.filter(r => r.ranked).sort(officialOrder).forEach((r, i) => { r.rank = i + 1; });
-        const q = keyOf(ui.query), hit = r => !q || r.key.includes(q) || keyOf((profileOf(r) || {}).nickname || '').includes(q);
-        const pod = podium(rows), found = sorted(rows.filter(hit));
-        const list = pod && !q && ui.sort === 'rank' && ui.dir > 0 ? found.filter(r => !r.ranked || r.rank > 3) : found;
-        const typing = document.activeElement && document.activeElement.id === 'pl-search' ? document.activeElement.selectionStart : null;
+        if (!$('pl-top')) root.innerHTML = '<div id="pl-top"></div><div id="pl-body"></div>';
+        head(kindsSeen.size > 1);
+        body(rows);
+    }
+    function head(both) {
         const seg = (label, items) => `<div class="seg" role="group" aria-label="${label}">${items.map(([k, v, t]) => `<button type="button" aria-pressed="${ui[k] === v}" data-set="${k}" data-value="${v}">${t}</button>`).join('')}</div>`;
-        const loading = CloudSync.state.api === 'checking' && !all.length;
-        const empty = loading ? 'Loading players…' : !all.length ? (scope() === 'latest' || scope() === 'all' ? '<b>No players yet</b>They appear here after the first finished tournament.' : `<b>Nobody played ${periodText()}</b>Choose a longer period.`)
-            : q ? '<b>No one by that name</b>Check the spelling, or look under Everyone.' : `<b>Nobody has ${need(min)} yet</b>Look under Everyone to see who is close.`;
-        K.draw(root, `<div class="pl-head"><div class="pl-title"><h1 class="h1">Players</h1><div class="sel k s only-phone">${periodSelect('pl-range-m')}</div></div>
-                <div class="pl-tools">${kindsSeen.size > 1 ? seg('Who', [['kind', 'player', 'Players'], ['kind', 'team', 'Pairs']]) : ''}
-                    <label class="field s">${icon('search', 20)}<span class="sr-only">Find a player</span><input type="search" id="pl-search" placeholder="Find a player" value="${esc(ui.query)}" autocomplete="off"></label>
+        const typing = document.activeElement && document.activeElement.id === 'pl-search' ? document.activeElement.selectionStart : null;
+        K.draw($('pl-top'), `<div class="pl-head"><div class="pl-title"><h1 class="h1">Players</h1><div class="sel k s only-phone">${periodSelect('pl-range-m')}</div></div>
+                <div class="pl-tools">${both ? seg('Who', [['kind', 'player', 'Players'], ['kind', 'team', 'Pairs']]) : ''}
+                    <label class="field s">${icon('search', 20)}<span class="sr-only">Find a ${unit()}</span><input type="search" id="pl-search" placeholder="Find a ${unit()}" autocomplete="off"></label>
                     <div class="sel k only-wide">${periodSelect('pl-range')}</div>
-                    ${seg('Which players', [['group', 'main', need(min)], ['group', 'all', 'Everyone']])}</div></div>
-            ${ui.preset === 'custom' ? `<div class="dates"><label class="hrow g8">From <input class="in" type="date" id="pl-from" value="${ui.from}" style="width:auto"></label><label class="hrow g8">To <input class="in" type="date" id="pl-to" value="${ui.to}" style="width:auto"></label><label class="check"><input type="checkbox" id="pl-unfinished"${ui.includeUnfinished ? ' checked' : ''}> Include tournaments still in progress</label></div>` : ''}
-            ${rows.length ? `<div class="pl"><div class="pl-pod">${pod}<p class="hint pl-note">${note(min)}</p></div>
-                <div class="pl-list">${list.length ? `<div class="lh"><span class="p-name">${ui.kind === 'team' ? 'Pair' : 'Player'}</span>${COLUMNS.map(([k, c, t]) => `<button type="button" class="${c}${ui.sort === k ? ' on' : ''}" data-sort="${k}" aria-label="Sort by ${t.toLowerCase()}">${t}${ui.sort === k && !(k === 'rank' && ui.dir > 0) ? (ui.dir > 0 ? ' ↑' : ' ↓') : ''}</button>`).join('')}</div>
-                    <div class="col g14 list">${list.map(row).join('')}</div>` : q ? `<div class="empty">${empty}</div>` : ''}</div></div>`
-                : `<div class="empty" style="margin-top:28px">${empty}</div>`}`);
-        if (typing !== null) { const i = $('pl-search'); i.focus(); i.setSelectionRange(typing, typing); }
+                    ${seg('Which players', [['group', 'main', 'Leaderboard'], ['group', 'all', 'Everyone']])}</div></div>
+            ${ui.preset === 'custom' ? `<div class="dates"><label class="hrow g8">From <input class="in" type="date" id="pl-from" min="${K.earliest()}" max="${K.today()}" style="width:auto"></label><label class="hrow g8">To <input class="in" type="date" id="pl-to" max="${K.today()}" style="width:auto"></label><label class="check"><input type="checkbox" id="pl-unfinished"> Include tournaments still in progress</label><p class="field-error" id="pl-dates-error" role="alert" hidden></p></div>` : ''}`);
+        const search = $('pl-search');
+        if (search.value !== ui.query) search.value = ui.query;
+        if (typing !== null && document.activeElement !== search) { search.focus(); search.setSelectionRange(typing, typing); }
+        const from = $('pl-from'), to = $('pl-to');
+        if (!from) return;
+        if (!from.value && !from.validity.badInput && document.activeElement !== from) from.value = ui.from;
+        if (!to.value && !to.validity.badInput && document.activeElement !== to) to.value = ui.to;
+        to.min = ui.from || K.earliest();
+        $('pl-unfinished').checked = ui.includeUnfinished;
+    }
+    function body(rows) {
+        const board = ui.group === 'main', q = keyOf(ui.query), hit = r => !q || r.key.includes(q) || keyOf((profileOf(r) || {}).nickname || '').includes(q);
+        const ranks = rankAll(rows), shown = board ? sorted(ranks) : [...rows].sort((a, b) => a.name.localeCompare(b.name)), list = shown.filter(hit);
+        const pod = board ? podium(ranks) : '';
+        let html;
+        if (q) {
+            const now = new Map(rows.map(r => [r.key, r])), there = new Set(list.map(r => r.key));
+            const others = careerRows(ui.kind, 'all').filter(r => hit(r) && !there.has(r.key)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 6);
+            html = list.length || others.length ? `${list.length ? table(list, board) : ''}${others.length ? `<div class="col g14 list"${list.length ? ' style="margin-top:14px"' : ''}>${others.map(r => absent(r, now.get(r.key))).join('')}</div>` : ''}`
+                : `<div class="empty"><b>No one by that name</b>Check the spelling. Names appear here after their first finished tournament.</div>`;
+        } else if (list.length) html = table(list, board);
+        else if (K.loading()) html = K.placeholders(6);
+        else html = `<div class="empty">${!rows.length ? (dated() ? `<b>Nobody played ${periodText()}</b>Choose a longer period.` : '<b>No players yet</b>They appear here after the first finished tournament.')
+            : `<b>Nobody has ${limitText()} ${dated() ? 'in this period' : ''} yet</b>Everyone who played is under Everyone.`}</div>`;
+        K.draw($('pl-body'), `<div class="pl${q ? ' found' : ''}${pod ? '' : ' solo'}">${pod ? `<div class="pl-pod">${pod}</div>` : ''}<div class="pl-list">${html}${rows.length ? `<p class="hint pl-note">${note()}</p>` : ''}</div></div>`);
+    }
+    function table(list, board) {
+        const name = ui.kind === 'team' ? 'Pair' : 'Player';
+        const arrow = k => (ui.sort === k && !(k === 'rank' && ui.dir > 0) ? (ui.dir > 0 ? ' ↑' : ' ↓') : '');
+        return `<div class="lh"><span class="p-name">${name}</span>${COLUMNS.map(([k, c, t]) => (board ? `<button type="button" class="${c}${ui.sort === k ? ' on' : ''}" data-sort="${k}" aria-label="Sort by ${t.toLowerCase()}">${t}${arrow(k)}</button>` : `<span class="${c}">${t}</span>`)).join('')}</div>
+            ${board && list.length > 1 ? `<label class="sortby only-phone">Sort by <span class="sel k s"><select id="pl-sort">${COLUMNS.map(([k, , t]) => `<option value="${k}"${ui.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>${icon('chevron-down', 18)}</span></label>` : ''}
+            <div class="col g14 list">${list.map(row).join('')}</div>`;
+    }
+
+    /* ---------- chosen dates: at most 5 years back, never in the future, and "To" not before "From" ---------- */
+    function dateProblem(from, to) {
+        for (const [box, name] of [[from, 'From'], [to, 'To']]) {
+            if (!box.value) return box.validity.badInput ? `“${name}” is not a complete date.` : `Choose a date for “${name}”.`;
+            if (box.value < K.earliest()) return `“${name}” can be ${K.day(K.earliest())} at the earliest.`;
+            if (box.value > K.today()) return `“${name}” is in the future. The latest is today, ${K.day(K.today())}.`;
+        }
+        return from.value > to.value ? `“To” has to be ${K.day(from.value)} or later, because “From” is that day.` : '';
+    }
+    let dateTimer = 0;
+    // Called while a date is typed (quiet: a half-typed date says nothing) and when the box is left.
+    function readDates(quiet) {
+        clearTimeout(dateTimer);
+        const from = $('pl-from'), to = $('pl-to'), error = $('pl-dates-error');
+        if (!from || ui.preset !== 'custom') return;   // also called when the boxes are taken away
+        const problem = dateProblem(from, to);
+        to.min = from.value && from.value >= K.earliest() && from.value <= K.today() ? from.value : K.earliest();
+        if (!problem || !quiet) { error.textContent = problem; error.hidden = !problem; }
+        if (problem || (from.value === ui.from && to.value === ui.to)) return;
+        ui.from = from.value; ui.to = to.value;
+        body(compute().rows);
     }
     const PERIODS = [['latest', `Latest ${Analysis.MAX_MATCHES} matches`], ['all', 'All time'], ['this-month', 'This month'], ['last-month', 'Last month'], ['3m', 'Last 3 months'], ['6m', 'Last 6 months'], ['this-year', 'This year'], ['custom', 'Choose dates']];
     const periodSelect = id => `<select id="${id}" aria-label="Period">${PERIODS.map(([v, t]) => `<option value="${v}"${v === ui.preset ? ' selected' : ''}>${t}</option>`).join('')}</select>${icon('chevron-down', 20)}`;
 
     /* ---------- period filter ---------- */
     const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const nice = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
     function presetRange(v) {
         const now = new Date(), y = now.getFullYear(), m = now.getMonth();
         switch (v) {
@@ -176,6 +232,7 @@ window.Players = (() => {
             case '3m': return [iso(new Date(y, m - 2, 1)), iso(now)];
             case '6m': return [iso(new Date(y, m - 5, 1)), iso(now)];
             case 'this-year': return [iso(new Date(y, 0, 1)), iso(new Date(y, 11, 31))];
+            case 'custom': return [ui.from || iso(new Date(y, m - 1, 1)), ui.to && ui.to <= iso(now) ? ui.to : iso(now)];
             default: return ['', ''];   // latest, all
         }
     }
@@ -569,21 +626,32 @@ window.Players = (() => {
             const b = e.target.closest('button');
             if (!b) return;
             const d = b.dataset;
-            if (d.set) { ui[d.set] = d.value; if (d.set === 'kind') { ui.sort = 'rank'; ui.dir = 1; } render(); const x = [...root.querySelectorAll('[data-set]')].find(y => y.dataset.set === d.set && y.dataset.value === d.value); if (x) x.focus(); }
+            if (d.set) { ui[d.set] = d.value; ui.sort = 'rank'; ui.dir = 1; render(); const x = [...root.querySelectorAll('[data-set]')].find(y => y.dataset.set === d.set && y.dataset.value === d.value); if (x) x.focus(); }
             if (d.sort) { ui.dir = ui.sort === d.sort ? -ui.dir : d.sort === 'rank' ? 1 : -1; ui.sort = d.sort; render(); root.querySelector(`[data-sort="${d.sort}"]`).focus(); }
         });
-        root.addEventListener('input', e => { if (e.target.id === 'pl-search') { ui.query = e.target.value; render(); } });
+        root.addEventListener('input', e => {
+            if (e.target.id === 'pl-search') {
+                ui.query = e.target.value;
+                // The results move above the podium: keep the box where it is on the screen.
+                const y = e.target.getBoundingClientRect().top;
+                body(compute().rows);
+                scrollBy(0, e.target.getBoundingClientRect().top - y);
+            }
+            if (/^pl-(from|to)$/.test(e.target.id)) { clearTimeout(dateTimer); dateTimer = setTimeout(readDates, 700, true); }
+        });
+        root.addEventListener('focusout', e => { if (/^pl-(from|to)$/.test(e.target.id)) readDates(false); });
+        root.addEventListener('keydown', e => { if (e.key === 'Enter' && /^pl-(from|to)$/.test(e.target.id)) { e.preventDefault(); readDates(false); } });
         root.addEventListener('change', e => {
             const v = e.target.value;
             if (/^pl-range/.test(e.target.id)) {
                 ui.preset = v;
-                if (v !== 'custom') { [ui.from, ui.to] = presetRange(v); ui.includeUnfinished = false; }
+                [ui.from, ui.to] = presetRange(v);
+                if (v !== 'custom') ui.includeUnfinished = false;
                 ui.span = v === 'all' ? 'all' : 'latest';
                 render();
                 const again = $(e.target.id); if (again) again.focus();
             }
-            if (e.target.id === 'pl-from') { ui.from = v; render(); }
-            if (e.target.id === 'pl-to') { ui.to = v; render(); }
+            if (e.target.id === 'pl-sort') { ui.sort = v; ui.dir = v === 'rank' ? 1 : -1; body(compute().rows); $('pl-sort').focus(); }
             if (e.target.id === 'pl-unfinished') { ui.includeUnfinished = e.target.checked; render(); }
         });
         $('merge-kind').addEventListener('change', fillMerge);
@@ -598,11 +666,11 @@ window.Players = (() => {
     // matches (span 'latest') or from every match ('all').
     // Those without enough matches come last, without a rank. A month ("2026-11") is ranked on its own.
     function careerRows(kind, span = 'latest', month = '') {
-        const saved = { kind: ui.kind, span: ui.span, from: ui.from, to: ui.to, includeUnfinished: ui.includeUnfinished };
-        Object.assign(ui, { kind, span, from: month && `${month}-01`, to: month && lastDay(`${month}-01`), includeUnfinished: false });
+        const saved = { kind: ui.kind, span: ui.span, preset: ui.preset, from: ui.from, to: ui.to, includeUnfinished: ui.includeUnfinished };
+        Object.assign(ui, { kind, span, preset: month ? 'this-month' : span, from: month && `${month}-01`, to: month && lastDay(`${month}-01`), includeUnfinished: false });
         try {
-            const rows = compute().rows.sort((a, b) => (b.ranked - a.ranked) || (a.ranked ? officialOrder(a, b) : b.played - a.played || a.name.localeCompare(b.name)));
-            rows.forEach((r, i) => { r.rank = r.ranked ? i + 1 : null; r.profile = profileOf(r); });
+            const all = compute().rows, rest = all.filter(r => !r.ranked).sort((a, b) => b.played - a.played || a.name.localeCompare(b.name)), rows = [...rankAll(all), ...rest];
+            rows.forEach(r => { r.rank = r.ranked ? r.rank : null; r.profile = profileOf(r); });
             return rows;
         } finally {
             Object.assign(ui, saved);

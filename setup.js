@@ -21,6 +21,9 @@ window.SetupPage = (() => {
     const courts = () => Math.max(fewest(), Math.min(fills(), s.courts || fills()));
     const enough = () => entries().length >= per();
     const date = () => s.date || K.today();
+    // A tournament can be planned up to a year ahead.
+    const latest = () => { const t = new Date(); return K.today(new Date(t.getFullYear() + 1, t.getMonth(), t.getDate())); };
+    const dateFits = d => /^\d{4}-\d\d-\d\d$/.test(d) && d >= K.earliest() && d <= latest();
     const name = () => (s.name !== null ? s.name : `${K.format(s.format).short}, ${K.parts(date()).d} ${K.MONTHS[K.parts(date()).m - 1]}`);
     const sitting = () => { const out = entries().length - courts() * per(); return out ? `${out} sitting out each round` : 'so nobody sits out'; };
 
@@ -110,7 +113,7 @@ window.SetupPage = (() => {
             <div class="chips">${list.map(tile).join('')}${add}</div>
             ${cut ? `<p style="margin-top:22px"><button type="button" class="link" data-everyone>Show all ${all.size} names</button></p>` : ''}
             ${full ? `<p class="hint" style="margin-top:18px">${most()} is the most one tournament can take.</p>` : ''}</div>
-            ${panel(Art.img(`table:${Math.max(0, n)}${t ? 'p' : ''}`, 'width:500px;height:442px'), unit(n), [li('check', line), li('users', per() === 4 ? '4 is the fewest you can start with' : '2 pairs is the fewest you can start with')], `<button type="button" class="btn sec lg" data-step="1">Back</button>${next}`)}
+            ${panel(Art.img(`table:${Math.max(0, n)}${t ? 'p' : ''}`, 'width:500px;height:442px'), unit(n), [li(enough() ? 'check' : 'info', line), li('users', per() === 4 ? '4 is the fewest you can start with' : '2 pairs is the fewest you can start with')], `<button type="button" class="btn sec lg" data-step="1">Back</button>${next}`)}
             ${phoneBar(unit(n), !enough() ? `Pick at least ${per() === 4 ? '4' : '2 pairs'}` : `Fills ${K.plural(c, 'court')}${out ? `, ${out} sit out` : ''}`, `<button type="button" class="btn pri" data-step="3"${enough() ? '' : ' disabled'}>Next</button>`)}</div>`;
     }
 
@@ -128,7 +131,7 @@ window.SetupPage = (() => {
             <div class="hrow g14 pts" role="radiogroup" aria-labelledby="points">${POINTS.map(p => `<button type="button" class="key pt${p === s.points ? ' on' : ''}" role="radio" aria-checked="${p === s.points}" data-points="${p}">${p}</button>`).join('')}</div>
             <p class="hint" style="margin-top:22px">The two scores in a match always add up to ${s.points}.</p>
             <h3>Name and date</h3>
-            <div class="wrap g16"><label class="field" style="flex:2 1 300px"><span class="sr-only">Name</span><input type="text" id="new-name" value="${esc(name())}" maxlength="80" autocomplete="off">${icon('pencil', 20)}</label><label class="field" style="flex:1 1 200px"><span class="sr-only">Date</span><input type="date" id="new-date" value="${date()}"></label></div>
+            <div class="wrap g16"><label class="field" style="flex:2 1 300px"><span class="sr-only">Name</span><input type="text" id="new-name" value="${esc(name())}" maxlength="80" autocomplete="off">${icon('pencil', 20)}</label><label class="field" style="flex:1 1 200px"><span class="sr-only">Date</span><input type="date" min="${K.earliest()}" max="${latest()}" id="new-date" value="${date()}"></label></div>
             ${away ? '<p class="hint" style="margin-top:22px">You are not logged in, so this tournament stays on this device. <button type="button" class="link" data-login>Log in</button></p>' : ''}
             <p class="field-error" id="new-error" role="alert" hidden></p></div>
             ${panel(Art.img(`pair-courts:${c}`, 'width:452px;height:400px'), 'Ready when you are', [li('layers', `${esc(f.name.replace('Standard ', ''))}, ${team() ? 'same partner all night' : 'new partner every round'}`), li('users', `${unit(n)} on ${K.plural(c, 'court')}`), li('trophy', `${s.points} points in each match`), rounds ? li('clock', `${K.plural(rounds, 'round')}, played in any order`) : ''], '<button type="button" class="btn sec lg" data-step="2">Back</button><button type="button" class="btn pri lg grow" data-start>Start tournament</button>')}
@@ -229,9 +232,11 @@ window.SetupPage = (() => {
         if (e.target.id === 'new-name') s.name = e.target.value;
     });
     root.addEventListener('change', e => {
-        if (e.target.id === 'new-date' && e.target.value) { s.date = e.target.value; render(); }
+        // Only the name follows the date, so the rest of the page stays as it is while the date is typed.
+        if (e.target.id === 'new-date' && dateFits(e.target.value)) { s.date = e.target.value; if (s.name === null) document.getElementById('new-name').value = name(); }
         if (e.target.id === 'new-name') { if (!e.target.value.trim()) { s.name = null; render(); } }
     });
+    root.addEventListener('focusout', e => { if (e.target.id === 'new-date' && !dateFits(e.target.value)) { e.target.value = date(); K.toast(`Choose a date from ${K.day(K.earliest())} to ${K.day(latest())}.`); } });
     root.addEventListener('keydown', e => {
         if (e.target.id !== 'new-search' || e.key !== 'Enter') return;
         e.preventDefault();

@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.2.0 – 2026-12-31
+
+After the review of 31 December 2026.
+
+**Players**
+- Two tabs: Leaderboard and Everyone. The leaderboard starts at 30 matches (latest 30, all time, last 3 or 6 months, this year) or at 2 tournaments (a month, or chosen dates). Everyone lists all players from A to Z, without ranks.
+- Career figures put every match on a 16-point scale: 10 out of 20 counts as 8. A tournament's own table keeps the real scores.
+- A shared first place is a title for everyone who shares it.
+- The ranking goes by average, then matches won, then point difference. Equal in all three: the rank is shared.
+- The top three are in the list too. On phones the list can be sorted by points, matches won, titles or matches.
+- "Latest 30 matches" shows how many really count, and the skill number uses the same matches.
+- Chosen dates: 5 years back at most, not in the future, and "To" not before "From". A date can be typed without losing the box, and a wrong one says what is wrong.
+- Search says why someone is not in the list, with a link to their page, and shows the results above the podium.
+- Teammates and Opponents show all time when the latest matches were saved without pairings, and say so.
+
+**Accounts**
+- The first login uses a one-time code instead of a phone number. The code is shown once to the master and works for 7 days. Accounts that never chose a password of their own need a new code; everyone else logs in as before.
+
+**Add a past result**
+- A table that can't be right is no longer saved: wins must equal losses, points won must equal points lost, and each difference must fit the wins, ties and losses. Results saved earlier are unchanged.
+
+**Look**
+- On phones the bottom bar floats a little above the edge, with the plus exactly in the middle.
+- Every player has a colour of their own; the same two letters get clearly different ones.
+- Dates show the year. Two tournaments with the same name on one day are "game 1" and "game 2".
+- Tournament names have more room. Grey rows show while the first download runs.
+- Averages always have two decimals; a change in matches won is in points; "1 win in a row".
+
 ## 2.1.0 – 2026-12-31
 
 **Americano**

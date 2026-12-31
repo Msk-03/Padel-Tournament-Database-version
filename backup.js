@@ -20,14 +20,14 @@ window.Backup = (() => {
         const rows = Players.careerRows(kind, span), latest = span === 'latest';
         return {
             name: latest ? name : `${name} all time`, title: `${name} – ${latest ? `latest ${Analysis.MAX_MATCHES} matches` : 'all time'}`,
-            subtitle: `Completed tournaments, from ${Analysis.MIN_MATCHES} matches.${latest ? ` Figures use the latest ${Analysis.MAX_MATCHES};` : ' Every match counts;'} titles, podiums and best finish are career totals. Ranked by average points per match, then win %, then titles. Actual match points.`,
+            subtitle: `Completed tournaments, from ${Analysis.MIN_MATCHES} matches.${latest ? ` Figures use the latest ${Analysis.MAX_MATCHES};` : ' Every match counts;'} titles, podiums and best finish are career totals, shared first places included. Ranked by average points per match, then win %, then difference. Every match counts as one to ${Analysis.SCALE} points.`,
             columns: [
                 { header: 'Rank', width: 7, type: 'int' }, { header: kind === 'team' ? 'Team' : 'Player', width: 26 },
                 ...(kind === 'team' ? [] : [{ header: 'Nickname', width: 16 }, { header: 'Side', width: 8 }]),
                 { header: 'Events', width: 9, type: 'int' }, { header: 'Matches', width: 10, type: 'int' }, { header: 'Matches counted', width: 10, type: 'int' },
                 { header: 'Won', width: 8, type: 'int' }, { header: 'Tied', width: 8, type: 'int' }, { header: 'Lost', width: 8, type: 'int' },
                 { header: 'Win %', width: 9, type: 'pct' }, { header: 'Titles', width: 8, type: 'int' }, { header: 'Podiums', width: 10, type: 'int' },
-                { header: 'Actual pts won', width: 12, type: 'int' }, { header: 'Actual pts lost', width: 12, type: 'int' }, { header: 'Diff', width: 9, type: 'int' },
+                { header: `Pts won (to ${Analysis.SCALE})`, width: 12, type: 'int' }, { header: `Pts lost (to ${Analysis.SCALE})`, width: 12, type: 'int' }, { header: 'Diff', width: 9, type: 'int' },
                 { header: 'Avg pts / match', width: 14, type: 'num2' }, { header: 'Best finish', width: 11 }, { header: 'Last played', width: 13, type: 'date' }
             ],
             rows: rows.map(r => [
@@ -111,7 +111,7 @@ window.Backup = (() => {
                 ['Matches in this file', matchRows.length],
                 ['First tournament', dates[0] || '–'], ['Latest tournament', dates[dates.length - 1] || '–'],
                 ['Top ranked player', leader ? String(leader[1]) : '–'],
-                ['Most titles', (() => { const rows = playerSheet ? Players.careerRows('player').filter(r => r.titles).sort((a, b) => b.titles - a.titles) : []; return rows.length ? `${rows[0].name} – ${rows[0].titles}` : '–'; })()]
+                ['Most titles', (() => { const rows = playerSheet ? Players.careerRows('player').filter(r => r.titles).sort((a, b) => b.titles - a.titles) : [], top = rows.filter(r => r.titles === rows[0].titles); return rows.length ? `${top.map(r => r.name).join(', ')} – ${rows[0].titles}` : '–'; })()]
             ]
         };
         return XlsxWriter.build([overview, playerSheet, playersAll, teamSheet, teamsAll, tournaments, standings, matches].filter(Boolean));

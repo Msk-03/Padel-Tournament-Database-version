@@ -4,26 +4,32 @@
    What counts
    - Matches of finished tournaments. Points are match points at 1.0x (no rest points, no multipliers),
      the same as in the Players ranking. In doubles each player gets the score of their team.
+   - Matches are played to 8, 16, 20, 24 or 32 points. In career figures every match counts as one to
+     SCALE (16) points: 10 of 20 counts as 8. A tournament's own table keeps the real scores.
    - A match belongs to the date of its tournament (a calendar day chosen by the organiser), so the
      month never depends on the time zone of the device.
    - Team formats count for both partners when the team is saved as "Ali & Omar".
    - Performance uses each tournament's table, so results recorded from paper count too. Teammates and
      opponents need the match list, which those tournaments don't have; nothing is guessed.
    - The main view is a player's latest MAX_MATCHES matches; "All-time" uses every match. Both need
-     MIN_MATCHES matches. A month needs MIN_TOURNAMENTS tournaments. The Players ranking and the Excel backup
-     follow the same rules through takeLatest().
+     MIN_MATCHES matches. A month needs MIN_TOURNAMENTS tournaments. The Players ranking, the skill rating
+     and the Excel backup take the latest matches in the same way, through takeLatest().
    - Players are told apart by name (ignoring case and extra spaces), like everywhere in the app. */
 (g => {
     const MIN_MATCHES = 30;      // latest matches and all-time: matches a player needs
     const MAX_MATCHES = 30;      // latest matches: how many count
     const MIN_TOURNAMENTS = 2;   // one month: tournaments a player needs in that month
     const MIN_PAIR = 2;          // matches with a teammate, or against an opponent, to be ranked (any period)
+    const SCALE = 16;            // every match counts as one to this many points
     const TIME_ZONE = 'Asia/Riyadh';   // decides which month is "now", and so still in progress
 
     const TEAM_FORMATS = ['team-mexicano', 'team-americano', 'beat-the-box'];
     const key = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
     const title = s => (g.titleCaseName ? g.titleCaseName(s) : String(s ?? '').trim().replace(/\s+/g, ' '));
-    const exact = n => Math.round((Number(n) || 0) * 10000) / 10000;
+    // Removes the noise of adding fractions, nothing more.
+    const exact = n => Math.round((Number(n) || 0) * 1e8) / 1e8;
+    // What one point of a match to `max` points is worth on the common scale.
+    const scaleOf = max => SCALE / (Number(max) || SCALE);
     const split = name => String(name ?? '').split(/\s*&\s*/).map(x => x.trim()).filter(Boolean);
     // The two players of a side, or null when it is a team name such as "Red Team".
     const playersOf = name => { const p = split(name); return p.length === 2 && key(p[0]) !== key(p[1]) ? p : null; };
@@ -86,8 +92,9 @@
     }
     // One match seen from side i.
     function seenFrom(m, i) {
-        const mine = m.sides[i], theirs = m.sides[1 - i], diff = exact(mine.score - theirs.score);
-        return { ...m, mine, theirs, scored: mine.score, conceded: theirs.score, diff, margin: Math.abs(diff), result: diff > 0 ? 'W' : diff < 0 ? 'L' : 'T' };
+        // `diff` is the real difference of the score; scored, conceded and margin are on the common scale.
+        const mine = m.sides[i], theirs = m.sides[1 - i], diff = exact(mine.score - theirs.score), k = scaleOf(m.max);
+        return { ...m, mine, theirs, scored: mine.score * k, conceded: theirs.score * k, diff, margin: Math.abs(diff) * k, result: diff > 0 ? 'W' : diff < 0 ? 'L' : 'T' };
     }
     // The matches of one entry of a tournament table (a player, or a team in team formats).
     function matchesFor(matches, name, isTeam) {
@@ -124,10 +131,10 @@
                 const lost = typeof p.rawPointsLost === 'number' ? p.rawPointsLost : t.recorded ? (p.pointsLost || 0) : Math.max(0, played * max - won);
                 const people = team ? playersOf(p.name) : [p.name];
                 if (!people) { info.teamNames.add(title(p.name)); continue; }
-                const list = matchesFor(read.matches, p.name, team);
+                const list = matchesFor(read.matches, p.name, team), k = scaleOf(max);
                 people.forEach(n => {
                     names.set(key(n), title(n));
-                    results.push({ player: key(n), date, month, team, max, played, wins: p.wins || 0, ties: p.ties || 0, losses: p.losses || 0, won, lost, list });
+                    results.push({ player: key(n), date, month, team, max, played, wins: p.wins || 0, ties: p.ties || 0, losses: p.losses || 0, won: won * k, lost: lost * k, list });
                 });
             }
         }
@@ -254,7 +261,7 @@
     }
 
     g.Analysis = {
-        MIN_MATCHES, MAX_MATCHES, MIN_TOURNAMENTS, MIN_PAIR, TIME_ZONE, key, minTogether, minAgainst,
+        MIN_MATCHES, MAX_MATCHES, MIN_TOURNAMENTS, MIN_PAIR, SCALE, TIME_ZONE, scaleOf, key, minTogether, minAgainst,
         newestFirst, readMatches, matchesFor, takeLatest, collect, players, eligible, summary, months, trend, defaultComparison, compare, matchesOf, streaks, teammates, opponents, currentMonth, shiftMonth
     };
 })(globalThis);

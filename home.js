@@ -43,7 +43,7 @@ window.HomePage = (() => {
     function headline(t) {
         const canRun = !CloudSync.state || CloudSync.state.api !== 'up' || CloudSync.canWrite() || !t || !t._synced;
         if (t) {
-            const done = K.rounds(t), round = t.currentRound || done + 1, name = K.isAuto(t) ? `Your ${K.format(t.format).short} from ${K.day(t.date)}` : t.name;
+            const done = K.rounds(t), round = t.currentRound || done + 1, name = K.isAuto(t) ? `Your ${K.format(t.format).short} from ${K.dayShort(t.date)}` : t.name;
             const played = done ? `with ${K.plural(done, 'round')} already played` : 'and nobody has played yet';
             return {
                 title: `Round ${round} is<br>${canRun ? 'ready to play' : 'being played'}`,
@@ -70,25 +70,25 @@ window.HomePage = (() => {
         const t = current(), h = headline(t), all = getSavedTournaments(), done = all.filter(x => x.isFinished).sort(byDate).slice(0, 3);
         const matches = t && t.roundActiveMatches || [];
         const top = Players.careerRows('player', 'latest').filter(r => r.ranked).slice(0, 3);
-        const loading = CloudSync.state.api === 'checking' && !all.length;
+        const loading = K.loading();
         K.draw(root, `<div class="hero"><div class="hero-stack"><div class="hero-text">
-                <h1 class="h0">${h.title}</h1>
+                ${loading ? '<div role="status"><span class="sr-only">Loading…</span><i class="sk big" style="width:88%"></i><i class="sk big" style="width:62%"></i><i class="sk" style="width:74%;margin-top:26px"></i></div>' : `<h1 class="h0">${h.title}</h1>
                 <p class="lead"><span class="${h.phone ? 'only-wide' : ''}">${h.lead}</span>${h.phone ? `<span class="only-phone">${esc(h.phone)}</span>` : ''}</p>
-                <div class="hero-go">${h.go}${h.second}</div></div>
+                <div class="hero-go">${h.go}${h.second}</div>`}</div>
                 ${hero(matches, t ? t.totalCourts : 3)}</div></div>
             <div class="home-lists">
                 <div><div class="sh"><h2><span class="only-wide">Recent tournaments</span><span class="only-phone">Recent</span></h2>${all.length ? `<a class="link" href="#/tournaments">See all ${all.length}</a>` : ''}</div>
-                    ${done.length ? `<div class="col g14 list">${done.map(row).join('')}</div>` : `<div class="empty">${loading ? 'Loading tournaments…' : '<b>No finished tournaments yet</b>They appear here with the winner as soon as you finish one.'}</div>`}</div>
+                    ${done.length ? `<div class="col g14 list">${done.map(row).join('')}</div>` : loading ? K.placeholders(3) : `<div class="empty"><b>No finished tournaments yet</b>They appear here with the winner as soon as you finish one.</div>`}</div>
                 <div><div class="sh"><h2>Top players</h2><a class="link" href="#/players">See all</a></div>
                     ${top.length ? `<div class="col g14 list">${top.map(r => `<a class="k row" href="#/players/${encodeURIComponent(r.key)}"><b class="rk">${r.rank}</b>${K.av(r.name, 42)}<span class="rn"><b>${esc(r.name)}</b></span><span class="val"><b>${K.average2(r.avg)}</b><span>points a match</span></span></a>`).join('')}</div>`
-                        : `<div class="empty"><b>Nobody is ranked yet</b>Players are ranked from ${Analysis.MIN_MATCHES} matches.</div>`}</div>
+                        : loading ? K.placeholders(3) : `<div class="empty"><b>Nobody is ranked yet</b>Players are ranked from ${Analysis.MIN_MATCHES} matches.</div>`}</div>
             </div>`);
         fit();
     }
     function row(t) {
         const won = K.leaders(t), p = K.parts(t.date);
-        return `<a class="k row" href="#/results/${encodeURIComponent(t.id)}"><span class="date"><b>${p ? p.d : '–'}</b><span>${K.shortMonth(t.date)}</span></span>
-            <span class="rn"><b><span class="only-wide">${esc(K.listName(t))}</span><span class="only-phone">${esc(K.listName(t, true))}</span></b><span>${K.size(t)}<span class="only-wide" style="display:inline">, ${K.plural(t.totalCourts || 1, 'court')}</span></span></span>
+        return `<a class="k row" href="#/results/${encodeURIComponent(t.id)}"><span class="date y"><b>${p ? p.d : '–'}</b><span>${p ? `${K.shortMonth(t.date)} ${p.y}` : ''}</span></span>
+            <span class="rn"><b><span class="only-wide">${esc(K.listName(t))}</span><span class="only-phone">${esc(K.listName(t, true))}</span></b><span>${K.size(t)}<span class="only-wide" style="display:inline">, ${K.plural(t.totalCourts || 1, 'court')}</span>${K.game(t) ? `, ${K.game(t)}` : ''}</span></span>
             ${won.length ? K.cup(K.list(won.map(K.pair))) : ''}<span class="chev mu">${icon('chevron-right')}</span></a>`;
     }
     // The courts keep their shape at every width.

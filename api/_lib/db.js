@@ -229,15 +229,14 @@ export function normalizeRecord(record) {
   const seen = new Set();
   const entries = [];
   const table = rankParticipants(participants, record.format), at = rankPlaces(table, record.format);
-  // final_rank feeds the all-time figures, so it follows the listed order; the winner field
-  // belongs to the tournament and names everyone who shares first place.
+  // Equal averages share a place, first place included: everyone there gets the title.
   const champions = table.filter((p, i) => at[i] === 1).map(p => text(p.name, 120));
   table.forEach((p, i) => {
     const key = nameKey(p.name);
     if (seen.has(key)) return;
     seen.add(key);
     entries.push({
-      key, name: text(p.name, 120), rank: i + 1,
+      key, name: text(p.name, 120), rank: at[i],
       points: pts(p.points), points_lost: pts(p.pointsLost), played: int(p.roundsPlayed),
       wins: int(p.wins), ties: int(p.ties), losses: int(p.losses), byes: int(p.byeCount)
     });

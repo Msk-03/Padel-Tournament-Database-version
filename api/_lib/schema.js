@@ -142,6 +142,9 @@ export const SCHEMA = [
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS accounts_one_master ON accounts (role) WHERE role = 'master'`,
+  // v2.2: the first login uses a one-time code instead of a phone number. An account that still waits for
+  // its first login without a code was made before this and needs a new one.
+  `ALTER TABLE accounts ADD COLUMN IF NOT EXISTS code_expires TIMESTAMPTZ`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     account_id INT         NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

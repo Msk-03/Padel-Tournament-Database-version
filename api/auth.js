@@ -1,21 +1,24 @@
 // /api/auth
 //   GET                                  → who is logged in (x-session header)
-//   POST {action:'login', name, password}→ {token, account}
+//   POST {action:'login', name, password}→ {token, account}. The first password is the one-time code
+//                                          that the master got when making or resetting the account
 //   POST {action:'password', password}   → set my own password (needed after the first login)
 //   POST {action:'logout'}
 import { getSql, json, route, accountOf, nameKey, HttpError } from './_lib/db.js';
-import { verifyPassword, hashPassword, normalizePassword, startSession, tokenHash, MAX_FAILS, LOCK_MINUTES } from './_lib/auth.js';
+import { verifyPassword, hashPassword, normalizePassword, plainCode, startSession, tokenHash, MAX_FAILS, LOCK_MINUTES } from './_lib/auth.js';
 
 const WRONG = 'Wrong name or password.';
+const NEW_CODE = 'This first password no longer works. Ask the master for a new one-time code.';
 const publicAccount = a => ({ name: a.name, role: a.role, mustChange: Boolean(a.must_change) });
 
 async function login(sql, body) {
   const key = nameKey(body.name ?? '');
   const password = String(body.password ?? '').slice(0, 200);
   if (!key || !password) throw new HttpError(400, 'Enter your name and password.');
-  const [a] = await sql`SELECT id, name, role, pass_hash, must_change, (locked_until > now()) AS locked FROM accounts WHERE name_key = ${key}`;
+  const [a] = await sql`SELECT id, name, role, pass_hash, must_change, code_expires, (code_expires > now()) AS code_ok, (locked_until > now()) AS locked FROM accounts WHERE name_key = ${key}`;
   if (a && a.locked) throw new HttpError(429, `Too many wrong tries. Try again in ${LOCK_MINUTES} minutes, or ask the master to reset your password.`);
-  if (!(await verifyPassword(password, a && a.pass_hash))) {
+  const given = a && a.must_change && a.code_expires ? plainCode(password) : password;
+  if (!(await verifyPassword(given, a && a.pass_hash))) {
     if (a) {
       await sql`UPDATE accounts
                    SET failed = CASE WHEN failed + 1 >= ${MAX_FAILS} THEN 0 ELSE failed + 1 END,
@@ -24,6 +27,8 @@ async function login(sql, body) {
     }
     throw new HttpError(401, WRONG);
   }
+  // Accounts from before one-time codes had a phone number as the first password: easy to guess, so it is closed.
+  if (a.must_change && !a.code_ok) throw new HttpError(403, NEW_CODE);
   await sql`UPDATE accounts SET failed = 0, locked_until = NULL, last_login = now() WHERE id = ${a.id}`;
   return { token: await startSession(sql, a.id), account: publicAccount(a) };
 }
@@ -34,9 +39,10 @@ async function setPassword(sql, request, body) {
   const password = normalizePassword(String(body.password ?? '').slice(0, 200));
   if (password.length < 6) throw new HttpError(400, 'Use at least 6 characters.');
   if (nameKey(password) === nameKey(me.name)) throw new HttpError(400, 'The password can’t be your name.');
-  const [row] = await sql`SELECT pass_hash FROM accounts WHERE id = ${me.id}`;
-  if (await verifyPassword(password, row.pass_hash)) throw new HttpError(400, 'Choose a password different from the current one.');
-  await sql`UPDATE accounts SET pass_hash = ${await hashPassword(password)}, must_change = false WHERE id = ${me.id}`;
+  const [row] = await sql`SELECT pass_hash, must_change, code_expires, (code_expires > now()) AS code_ok FROM accounts WHERE id = ${me.id}`;
+  if (row.must_change && !row.code_ok) throw new HttpError(403, NEW_CODE);
+  if (await verifyPassword(password, row.pass_hash) || (row.must_change && await verifyPassword(plainCode(password), row.pass_hash))) throw new HttpError(400, 'Choose a password different from the current one.');
+  await sql`UPDATE accounts SET pass_hash = ${await hashPassword(password)}, must_change = false, code_expires = NULL WHERE id = ${me.id}`;
   // other devices have to log in with the new password
   await sql`DELETE FROM sessions WHERE account_id = ${me.id} AND token_hash <> ${tokenHash(request.headers.get('x-session'))}`;
   return { account: publicAccount({ ...me, must_change: false }) };
