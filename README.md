@@ -27,7 +27,7 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **Skill rating (0–10)** from the latest matches within 4 months, up to 30 (20 needed), counted like the ranking: 40% win rate, 25% points share, 25% titles, 10% podiums. The best run of wins is under "Show every column"
 - **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
 - **Fair rest points** (other formats): from 1.0x scores, a resting player gets their own average points per match, or half the match points if they haven't played yet; then times the multiplier of the court their standing puts them on
-- **Results:** podium, table and every round, with the pairings still to come for Americano formats. Scores of earlier rounds can be corrected until 15 minutes after Save and exit
+- **Results:** podium, table and every round, with the pairings still to come for Americano formats. Scores of earlier rounds can be corrected until 15 minutes after Save and exit. The master can correct every round later too, and the table of past results
 - **One link for every week:** sign-up, matches and results on one address that follows the week by itself, and "Play one more?" after each game (see "One link for every week")
 - **Tournaments:** everything is saved as you go; continue, review, share or delete it later
 - **Online database:** tournaments sync to Postgres, so every phone and laptop shows the same and nothing is lost when a browser is cleared
@@ -167,7 +167,7 @@ A name can be taken off by the phone that put it there, or by an organiser; one 
 
 ### Sharing standings
 
-**Share** (Results, the live round and the Players page) makes a picture of the whole table in the day or night colours you are using: up to 16 rows with the podium, longer tables in two columns without it. On a phone, "Send the picture" opens the phone's own share menu, where WhatsApp is one of the choices; on a computer the picture is copied, ready to paste into a chat. It can also be saved. On Android the link goes along as text; iPhones send the picture alone, because WhatsApp there drops a picture that comes with text. The picture works without a login and offline.
+**Share** (Results, the live round and the Players page) makes a picture of the whole table in the day or night colours you are using: every column, with the podium up to 16 rows; the longer leaderboard is in two columns. On a phone, "Send the picture" opens the phone's own share menu, where WhatsApp is one of the choices; on a computer the picture is copied, ready to paste into a chat. It can also be saved. On Android the link goes along as text; iPhones send the picture alone, because WhatsApp there drops a picture that comes with text. The picture works without a login and offline.
 
 The link is the other choice in the same window. It opens `view.html?t=<id>`: a read-only page with the scores on court, the standings and every round. Press a name to see only that player's matches. **Show on a TV** (`&tv=1`) puts courts and table side by side, as large as the screen allows. The page reads the online database and refreshes by itself every 15 seconds (10 on a TV), so whoever runs the tournament needs to be logged in.
 

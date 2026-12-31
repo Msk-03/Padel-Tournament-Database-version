@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.6.0 – 2026-12-31
+
+**The master can correct scores, also afterwards**
+- Results: "Correct the scores" on every round, for finished tournaments and for rounds that are locked. The table, the winner, titles and every player's averages follow. If the winner changes, the app asks first.
+- Past results that were added as a final table, and tournaments whose matches are no longer kept: "Correct the table" opens the form filled in, with date, name, points and players.
+- Organisers can still correct a running tournament until 15 minutes after Save and exit, as before. The server refuses anything else.
+- Two devices correcting different rounds at the same time: both corrections are kept.
+
+**Shared results have every column**
+- The picture shows the whole table: points a match, points won and lost, difference, won, matches, W, T, L, best run, rests, and box, pairing points and skill where they exist. Two games together show their totals too.
+- The shared page and the results on the week link open with every column. "Show fewer columns" gives the short table. The TV view keeps the large one.
+- Where the table is wider than the screen it lies on a card and the names stay in view. On phones the rounds come after the table.
+
 ## 2.5.0 – 2026-12-31
 
 After the plan "One link for every week".

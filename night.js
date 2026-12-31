@@ -49,18 +49,23 @@ window.Night = (() => {
         const format = split || !team(list[0]) ? 'americano' : list[0].format === 'beat-the-box' ? 'team-americano' : list[0].format, order = rankStandings([...all.values()], format);
         return { order, at: Rating.places(order, format), format, scale };
     }
+    // The other columns of the night together. Games to different points have no points won in common.
+    const totals = scale => [...(scale ? [] : [['Points won', p => K.whole(actualPts(p)), 'Points\nwon'], ['Points lost', p => K.whole(actualLost(p)), 'Points\nlost'], ['Difference', p => K.signed(K.whole(actualPts(p)) - K.whole(actualLost(p))), 'Diff']]),
+        ['Won', p => `${Math.round(winRate(p) * 100)}%`], ['Matches', p => matchesPlayed(p)], ['W', p => p.wins], ['T', p => p.ties], ['L', p => p.losses]];
     const bothWord = n => (n === 2 ? 'Both together' : 'All together');
-    function results(list, { game }, { more = '', last = false } = {}) {
+    // few: only the main columns, chosen under the table.
+    function results(list, { game, few }, { more = '', last = false } = {}) {
         const all = list.length > 1 && (game === null || game === 'all'), t = list[all ? 0 : Math.min(list.length - 1, game === null || game === 'all' ? 0 : +game)];
         const tabs = list.length > 1 ? `<div class="nt-tabs">${seg([['all', bothWord(list.length)], ...list.map((x, i) => [i, `Game ${i + 1}`])], all ? 'all' : list.indexOf(t), 'game', 'Results of')}</div>` : '';
+        const toggle = `<button type="button" class="link nt-cols" data-few="${few ? '' : 1}">${few ? 'Show every column' : 'Show fewer columns'}</button>`;
         const foot = `<div class="hrow g14 wrap nt-foot"><button type="button" class="btn sec" data-act="picture">${icon('share-2')}<span>Share the picture</span></button>${all || t.recorded ? '' : `<a class="btn sec" href="view.html?t=${encodeURIComponent(t.id)}"><span>Every round</span></a>`}</div>${more}`;
         if (all) {
-            const { order, at, format, scale } = together(list);
-            return `${tabs}<div class="nt two"><div>${Board.podium(order, at, { format })}</div><div><div class="nt-all"><table><thead><tr><th></th><th>${format === 'americano' ? 'Player' : 'Pair'}</th>${list.map((x, i) => `<th>Game ${i + 1}</th>`).join('')}<th>${bothWord(list.length)}</th></tr></thead><tbody>${order.map((p, i) => `<tr><td>${at[i]}</td><td><b>${esc(K.pair(p.name))}</b></td>${list.map((x, j) => (p.games[j] ? `<td class="${p.games[j].first ? 'w' : ''}">${K.average2(p.games[j].avg)}</td>` : '<td>–</td>')).join('')}<td><b>${K.average2(avgActual(p))}</b></td></tr>`).join('')}</tbody></table></div>
+            const { order, at, format, scale } = together(list), cols = few ? [] : totals(scale);
+            return `${tabs}<div class="nt two${few ? '' : ' full-cols'}"><div>${Board.podium(order, at, { format })}</div><div><div class="nt-all"><table><thead><tr><th></th><th>${format === 'americano' ? 'Player' : 'Pair'}</th>${list.map((x, i) => `<th>Game ${i + 1}</th>`).join('')}<th>${bothWord(list.length)}</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${order.map((p, i) => `<tr><td>${at[i]}</td><td><b>${esc(K.pair(p.name))}</b></td>${list.map((x, j) => (p.games[j] ? `<td class="${p.games[j].first ? 'w' : ''}">${K.average2(p.games[j].avg)}</td>` : '<td>–</td>')).join('')}<td><b>${K.average2(avgActual(p))}</b></td>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${toggle}
                 <p class="hint nt-note">Points a match. Each game’s winners are in red. “${bothWord(list.length)}” is all points divided by all matches${scale ? ', every match counted as one to 16 points' : ''}. Each game counts as its own tournament for titles and rankings.</p>${foot}</div></div>`;
         }
         const order = rankStandings(K.people(t), t.format), at = Rating.places(order, t.format);
-        return `${tabs}<div class="nt two"><div>${order.some(matchesPlayed) ? Board.podium(order, at, t) : ''}</div><div>${Board.table(t, order, at)}${foot}</div></div>`;
+        return `${tabs}<div class="nt two${few ? '' : ' full-cols'}"><div>${order.some(matchesPlayed) ? Board.podium(order, at, t) : ''}</div><div>${few ? Board.table(t, order, at) : Board.wide(t, order, at)}${toggle}${foot}</div></div>`;
     }
     function headline(list, { game }) {
         if (list.length > 1 && (game === null || game === 'all')) { const x = together(list), n = x.order.filter((p, i) => x.at[i] === 1).map(p => K.pair(p.name)); return n.length > 1 ? `${K.list(n)} share first place over ${list.length === 2 ? 'both' : 'all'} games` : `${n[0]} is first over ${list.length === 2 ? 'both' : 'all'} games`; }
@@ -69,12 +74,12 @@ window.Night = (() => {
     function picture(list, { game }, link) {
         const all = list.length > 1 && (game === null || game === 'all'), t = list[all || game === null || game === 'all' ? 0 : +game];
         if (!all) return Picture.open(Picture.ofTournament(t), Picture.fileName(`${K.title(t)} ${t.date || ''}`), `${K.title(t)}: final standings`, link);
-        const { order, at, format, scale } = together(list), title = `Padel, ${K.dayShort(list[0].date)}`;
+        const { order, at, format, scale } = together(list), cols = totals(scale), title = `Padel, ${K.dayShort(list[0].date)}`;
         return Picture.open({
             title, lines: [`${K.day(list[0].date)}, ${K.plural(list.length, 'game')} together`, `Points a match${scale ? ', counted as one to 16' : ''}`], badge: 'Final results',
             podium: order.map((p, i) => ({ n: at[i], name: K.pair(p.name), value: K.average2(avgActual(p)) })).filter(e => e.n <= 3).slice(0, 5),
-            head: [format === 'americano' ? 'Player' : 'Pair', ...list.map((x, i) => `Game ${i + 1}`), 'Together'], strong: list.length, widths: [...list.map(() => 108), 128],
-            rows: order.map((p, i) => ({ place: at[i], name: K.pair(p.name), raw: p.name, kind: format === 'americano' ? 'player' : 'team', cells: [...list.map((x, j) => (p.games[j] ? K.average2(p.games[j].avg) : '–')), K.average2(avgActual(p))] }))
+            head: [format === 'americano' ? 'Player' : 'Pair', ...list.map((x, i) => `Game ${i + 1}`), 'Together', ...cols.map(c => c[2] || c[0])], strong: list.length,
+            rows: order.map((p, i) => ({ place: at[i], name: K.pair(p.name), raw: p.name, kind: format === 'americano' ? 'player' : 'team', cells: [...list.map((x, j) => (p.games[j] ? K.average2(p.games[j].avg) : '–')), K.average2(avgActual(p)), ...cols.map(c => c[1](p))] }))
         }, Picture.fileName(`${title} ${list[0].date}`), `${title}: final results`, link);
     }
 

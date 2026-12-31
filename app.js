@@ -1339,6 +1339,61 @@
         }
     }
 
+    /* ---------- corrections by the master ----------
+       Rounds that are locked, also those of finished tournaments, can't be replayed. There the totals follow
+       the new scores directly; who met whom, rest points and multipliers stay as they were. */
+    const roundOf = (t, round) => (t.matchHistory || []).findIndex(r => r.round === round);
+    const logKeys = log => log.matches.map(m => m.team1 + '|' + m.team2);
+    // t: a saved tournament, or what the engine holds. false = it doesn't fit; then nothing is changed.
+    function correctRound(t, round, scores) {
+        const at = roundOf(t, round), history = t.matchHistory || [], log = history[at], people = t.participants || t.players || [];
+        if (!log || log.matches.length !== scores.length) return false;
+        const team = isTeamFormat(t.format), names = side => (team ? [side] : String(side).split(' & '));
+        if (log.matches.some(m => [...names(m.team1), ...names(m.team2)].some(n => !people.some(p => p.name === n)))) return false;
+        const result = (a, b) => (a > b ? 'wins' : a < b ? 'losses' : 'ties');
+        // The table as it is now, and as it was before each later round that can still be replayed.
+        const tables = [{ people, boxes: t.beatTheBoxPositions, upTo: history.length }, ...(t.roundSnapshots || []).filter(sn => sn.historyLen > at).map(sn => ({ people: sn.participants, boxes: sn.beatTheBoxPositions, upTo: sn.historyLen }))];
+        tables.forEach(x => x.people.forEach(p => { p.rawPoints = getRawPoints(p, history.slice(0, x.upTo)); }));
+        log.matches.forEach((m, i) => {
+            const [a, b] = scores[i], x = Number(m.mUsed) || 1, box = Number(m.court) || 1;
+            if (a === m.score1 && b === m.score2) return;
+            [[m.team1, m.score1, m.score2, a, b], [m.team2, m.score2, m.score1, b, a]].forEach(([side, won, lost, newWon, newLost]) => names(side).forEach(n => tables.forEach(({ people, boxes, upTo }) => {
+                const p = people.find(y => y.name === n);
+                if (!p) return;
+                p[result(won, lost)]--; p[result(newWon, newLost)] = (p[result(newWon, newLost)] || 0) + 1;
+                p.rawPoints += newWon - won; if (typeof p.rawPointsLost === 'number') p.rawPointsLost += newLost - lost;
+                p.points = exactPts(p.points + (newWon - won) * x); p.pointsLost = exactPts(p.pointsLost + (newLost - lost) * x);
+                // Beat the Box: the box after someone's last match depends on who won it.
+                if (t.format !== 'beat-the-box' || history.slice(at + 1, upTo).some(r => r.matches.some(y => y.team1 === n || y.team2 === n))) return;
+                p.currentBox = newWon > newLost ? Math.max(1, box - 1) : newWon < newLost ? Math.min(t.totalCourts || 1, box + 1) : box;
+                if (boxes) boxes[p.id] = p.currentBox;
+            })));
+            Object.assign(m, { score1: a, score2: b, wScore1: exactPts(a * x), wScore2: exactPts(b * x) });
+        });
+        return true;
+    }
+    // Changes a saved tournament without opening it. change(t) returns the action to remember, or null.
+    function changeSaved(id, change) {
+        if (draftTimer && id === tournamentId) { clearTimeout(draftTimer); draftTimer = null; autoSaveCurrentTournament(); }
+        const list = getSavedTournaments(), t = list.find(x => x.id === id), op = t && !t._slim && change(t);
+        if (!op) return false;
+        t.winner = winnerNames(t.participants || [], t.recorded ? 'recorded' : t.format).join(', ') || '-';
+        t.updatedAt = new Date().toISOString();
+        delete t._synced;
+        if (window.CloudSync && CloudSync.hasKey()) t._ops = [...(t._ops || []), { ...op, uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 7) }].slice(-200);
+        saveTournamentsToStorage(list);
+        reloadOpenTournament(id);
+        if (window.CloudSync) CloudSync.queueSave();
+        return true;
+    }
+    // keys: the matches the scores belong to.
+    const correctScores = (id, round, keys, scores) => changeSaved(id, t => {
+        const log = t.matchHistory[roundOf(t, round)];
+        return log && sameList(logKeys(log), keys) && correctRound(t, round, scores) ? { t: 'correct', round, keys, scores } : null;
+    });
+    // The final table of a tournament that has no matches.
+    const correctTable = (id, fields) => changeSaved(id, t => { Object.assign(t, fields); return { t: 'table', fields }; });
+
     // "Save and exit": from now on, scores already saved can be corrected for 15 minutes only.
     function exitTournament() {
         if (!tournamentId) return;
@@ -1476,6 +1531,10 @@
             if (!canEditRound(op.round)) return false;
             return editRoundScores(op.round, op.scores);
         }
+        if (op.t === 'correct') {
+            const log = matchHistoryLog.find(r => r.round === op.round);
+            return !!log && sameList(logKeys(log), op.keys) && correctRound({ format, totalCourts, participants, matchHistory: matchHistoryLog, roundSnapshots, beatTheBoxPositions }, op.round, op.scores);
+        }
         if (isTournamentFinished) return false;
         if (op.t === 'late') return true;   // from versions before 2.1
         // Americano: turn to the round it was about, then back.
@@ -1511,7 +1570,12 @@
         const ops = local._ops || [];
         const base = remote.updatedAt;
         let dropped = 0, record = remote;
-        if (ops.length) {
+        const tables = ops.filter(op => op.t === 'table');
+        if (tables.length) {
+            // A final table without matches: the last correction counts as a whole.
+            record = { ...remote, ...tables[tables.length - 1].fields, updatedAt: new Date().toISOString(), _ops: tables.slice(-1) };
+            record.winner = winnerNames(record.participants, record.recorded ? 'recorded' : record.format).join(', ') || '-';
+        } else if (ops.length) {
             merging = true;
             const active = activeTournamentId();
             const kept = [];
@@ -1529,7 +1593,7 @@
         }
         record._base = base;
         record._synced = !(record._ops && record._ops.length);
-        if (ops.length) { const active = activeTournamentId(); restoreScreen(onScreen, local.id, record, onRound); rememberActive(active); }
+        if (ops.length && !tables.length) { const active = activeTournamentId(); restoreScreen(onScreen, local.id, record, onRound); rememberActive(active); }
         return { record, dropped };
     }
 

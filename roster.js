@@ -57,7 +57,7 @@ window.Roster = (() => {
         let pick = null;      // choosing a name: { self, first } (first: the partner already chosen, in pair formats)
         let query = '';
         const full = new Map();                                     // tournaments with their matches, by id
-        const ui = { game: null, tab: 'matches', round: null };     // what is on show: tournament of the night, tab on a phone, round
+        const ui = { game: null, tab: 'matches', round: null, few: false };     // what is on show: tournament of the night, tab on a phone, round, main columns only
         root.innerHTML = '<div class="jo">' + ['head', 'act', 'show', 'tools', 'list'].map(z => `<div data-z="${z}"></div>`).join('') + '</div>';
         const zone = z => root.querySelector(`[data-z=${z}]`);
         const rowOf = name => data.players.findIndex(p => p.name.split(/\s*&\s*/).some(n => key(n) === key(name)));
@@ -177,9 +177,9 @@ window.Roster = (() => {
             if (matchDay()) {
                 const i = at === 'all' || at === null ? l.length - 1 : at, t = l[i];
                 const games = l.length > 1 ? `<div class="nt-tabs"><div class="seg" role="group" aria-label="Game">${l.map((x, k) => `<button type="button" aria-pressed="${k === i}" data-game="${k}">Game ${k + 1}</button>`).join('')}</div></div>` : '';
-                return games + (t.isFinished ? Night.results([t], { game: 0 }) : Night.matches(t, ui));
+                return games + (t.isFinished ? Night.results([t], { game: 0, few: ui.few }) : Night.matches(t, ui));
             }
-            return oldNews() ? Night.results(l, { game: at }, { more: data.phase === 'results' && data.final ? nextUp() : '' }) : '';
+            return oldNews() ? Night.results(l, { game: at, few: ui.few }, { more: data.phase === 'results' && data.final ? nextUp() : '' }) : '';
         }
         function render() {
             if (!data) return;
@@ -241,6 +241,7 @@ window.Roster = (() => {
             if (d.tab) { ui.tab = d.tab; return render(); }
             if (d.game) { ui.game = d.game === 'all' ? 'all' : +d.game; ui.round = null; return render(); }
             if (d.round) { ui.round = +d.round; return render(); }
+            if (d.few !== undefined) { ui.few = !!d.few; return render(); }
             if (d.name) return choose(d.name);
             if (d.off) {
                 const mine = data.me && data.players.some(p => p.name === d.off && p.name.split(/\s*&\s*/).some(x => key(x) === key(data.me)));

@@ -9,24 +9,26 @@ window.Picture = (() => {
 
     /* ---------- what is in the picture ----------
        spec: { title, lines: [text], badge, podium: [{ n, name, value }], head: [first column, ...others],
-               rows: [{ place, name, raw, kind, cells: [text] }], widths: [px] }. Partners are written on two lines. */
+               rows: [{ place, name, raw, kind, cells: [text] }], widths: [px] }. Partners are written on two lines.
+       Without widths every column is as wide as it needs, and the picture grows with them. */
     function ofTournament(t) {
-        const order = rankStandings(K.people(t), t.format), at = Rating.places(order, t.format), team = K.isTeam(t.format), box = t.format === 'beat-the-box';
+        const order = rankStandings(K.people(t), t.format), at = Rating.places(order, t.format), team = K.isTeam(t.format), cols = Board.columns(t, order);
         const played = p => matchesPlayed(p), n = K.rounds(t), any = order.some(played);
         return {
             title: K.title(t),
             lines: [`${K.format(t.format).name}, ${K.day(t.date)}`, `${K.size(t)}, ${K.plural(t.totalCourts || 1, 'court')}, to ${t.maxPoints || 16} points`],
             badge: t.isFinished ? 'Final standings' : n ? `After ${K.plural(n, 'round')}` : 'Not started',
             podium: any ? order.map((p, i) => ({ n: at[i], name: K.pair(p.name), value: K.average2(avgActual(p)) })).filter(e => e.n <= 3).slice(0, 5) : [],
-            head: [team ? 'Pair' : 'Player', 'Points a match', 'Won', 'Tied', 'Lost', 'Diff', ...(box ? ['Box'] : [])], widths: [172, 74, 74, 74, 92, ...(box ? [70] : [])],
+            head: [team ? 'Pair' : 'Player', ...cols.map(c => c[2] || c[0])],
             rows: order.map((p, i) => ({ place: played(p) ? at[i] : '–', name: K.pair(p.name), raw: p.name, kind: team ? 'team' : 'player',
-                cells: [...(played(p) ? [K.average2(avgActual(p)), p.wins || 0, p.ties || 0, p.losses || 0, K.signed(K.whole(actualPts(p)) - K.whole(actualLost(p)))] : ['–', '–', '–', '–', '–']), ...(box ? [p.currentBox || '–'] : [])] }))
+                cells: cols.map(c => (played(p) || c[0] === 'Rests' || c[0] === 'Skill' || c[0] === 'Box' ? c[1](p) : '–')) }))
         };
     }
 
     /* ---------- drawing ---------- */
     async function draw(spec) {
-        const many = spec.rows.length > 16, W = many ? 1960 : 1080, P = 56, inner = W - 2 * P, gap = 32;
+        const many = spec.rows.length > 16, P = 56, gap = 32;
+        let W = many && spec.widths ? 1960 : 1080;
         const names = spec.rows.map(r => r.name).join(' ') + spec.title;
         if (document.fonts && document.fonts.load) await Promise.all([`italic 800 40px ${TITLE}`, `400 30px ${TEXT}`, `600 30px ${TEXT}`].map(f => document.fonts.load(f, names + ' 0123456789').catch(() => {})));
         const photos = new Map();
@@ -42,7 +44,13 @@ window.Picture = (() => {
         const round = (px, py, w, h, r, colour) => { x.fillStyle = colour; x.beginPath(); x.roundRect ? x.roundRect(px, py, w, h, r) : x.rect(px, py, w, h); x.fill(); };
 
         // Heights first, because the canvas can't grow while drawing.
-        const cols = many ? 2 : 1, per = Math.ceil(spec.rows.length / cols), two = spec.rows.some(r => / and /.test(r.name)), rowH = two ? 90 : per <= 10 ? 76 : 68, disc = two ? 56 : rowH - 24, headH = 58, tableH = headH + per * rowH + 14;
+        const cols = many && spec.widths ? 2 : 1, per = Math.ceil(spec.rows.length / cols), two = spec.rows.some(r => / and /.test(r.name)), rowH = two ? 90 : per <= 10 ? 76 : 68, disc = two ? 56 : rowH - 24, tall = spec.head.some(h => h.includes('\n')), headH = tall ? 82 : 58, tableH = headH + per * rowH + 14;
+        // Every column as wide as its name and its values; the picture is made wider when they need it.
+        const wide = (texts, size, weight) => { font(size, weight); return Math.max(0, ...texts.map(t => x.measureText(t).width)); };
+        const widths = spec.widths || spec.head.slice(1).map((h, i) => Math.ceil(Math.max(wide(h.split('\n'), 23, 400), wide(spec.rows.map(r => r.cells[i]), i === (spec.strong || 0) ? 32 : 29, i === (spec.strong || 0) ? 700 : 400)) + (i ? 32 : 26)));
+        const taken = widths.reduce((a, b) => a + b, 0) + 30 + 88 + disc + 16;
+        if (!spec.widths) W = Math.max(W, Math.ceil(taken + Math.min(340, wide(spec.rows.flatMap(r => r.name.split(' and ')), 31, 600) + 6)) + 2 * P);
+        const inner = W - 2 * P;
         const podW = many ? 0 : spec.rows.length > 11 ? 620 : 760, podH = podW * 460 / 690, pod = spec.podium.length && podW ? podH + 48 : 0;
         // A long name goes on two lines, split where they are most equal.
         const titleLines = (() => {
@@ -87,7 +95,7 @@ window.Picture = (() => {
             });
         }
 
-        const nameRoom = (inner - gap * (cols - 1)) / cols - 30 - spec.widths.reduce((a, b) => a + b, 0) - 88 - disc - 28, nameSize = common(spec.rows.flatMap(r => r.name.split(' and ')), nameRoom, 31, 600, 22);
+        const nameRoom = (inner - gap * (cols - 1)) / cols - taken - (spec.widths ? 12 : 0), nameSize = common(spec.rows.flatMap(r => r.name.split(' and ')), nameRoom, 31, 600, 22);
         const y0 = top + pod, colW = (inner - gap * (cols - 1)) / cols;
         for (let col = 0; col < cols; col++) {
             const X = P + col * (colW + gap), rows = spec.rows.slice(col * per, (col + 1) * per);
@@ -96,8 +104,9 @@ window.Picture = (() => {
             round(X, y0 + 6, colW, h, 30, css('--edge')); round(X, y0, colW, h, 30, css('--slab'));
             const right = [];
             let edge = X + colW - 30;
-            for (let i = spec.widths.length - 1; i >= 0; i--) { right[i] = edge; edge -= spec.widths[i]; }
-            font(24, 400); write(spec.head[0], X + 88, y0 + 40, muted); spec.head.slice(1).forEach((t, i) => write(t, right[i], y0 + 40, muted, 'right'));
+            for (let i = widths.length - 1; i >= 0; i--) { right[i] = edge; edge -= widths[i]; }
+            const line = tall ? 64 : 40;
+            font(tall ? 23 : 24, 400); write(spec.head[0], X + 88, y0 + line, muted); spec.head.slice(1).forEach((h, i) => h.split('\n').reverse().forEach((t, j) => write(t, right[i], y0 + line - j * 27, muted, 'right')));
             rows.forEach((r, i) => {
                 const y = y0 + headH + i * rowH, mid = y + rowH / 2, d = disc;
                 x.fillStyle = css('--track'); x.fillRect(X + 26, y, colW - 52, 1.5);

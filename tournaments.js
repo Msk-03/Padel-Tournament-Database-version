@@ -61,7 +61,11 @@ window.ResultsPage = (() => {
 
     const record = () => getSavedTournaments().find(t => t.id === id) || null;
     const loaded = () => id === tournamentId && participants.length > 0;
-    const rounds = t => Board.rounds(t, { round, editing, can: r => loaded() && canEditRound(r), play: () => !t.isFinished && !t.playingExtraRounds && TournamentsPage.mayRun(t), locked: loaded() && !t.isFinished });
+    // Whoever runs the tournament corrects what is not locked yet; the master corrects everything, also later.
+    const fresh = r => loaded() && canEditRound(r);
+    const tableOnly = t => !!(t.isFinished && (t.recorded || t.historyPurgedAt));
+    const rounds = t => Board.rounds(t, { round, editing, can: r => fresh(r) || CloudSync.mayCorrect(t), play: () => !t.isFinished && !t.playingExtraRounds && TournamentsPage.mayRun(t), locked: loaded() && !t.isFinished })
+        + (tableOnly(t) && CloudSync.mayCorrect(t) ? `<a class="btn sec sm" style="margin-top:18px" href="#/record/${encodeURIComponent(t.id)}">${icon('pencil', 20)}<span>Correct the table</span></a>` : '');
 
     function menu(t) {
         const items = [t._synced ? `<a href="view.html?t=${encodeURIComponent(t.id)}&tv=1" target="_blank" rel="noopener">${icon('tv')}Show on a TV</a>` : '',
@@ -85,7 +89,7 @@ window.ResultsPage = (() => {
             <div class="res-head"><div style="min-width:0"><h1 class="h1${title.length > 14 ? ' long' : ''}">${esc(title)}</h1><p class="lead">${esc(K.format(t.format).name)}, ${K.day(t.date)}${K.game(t) ? `, ${K.game(t)}` : ''}. ${K.size(t)}, ${K.plural(t.totalCourts || 1, 'court')}, to ${t.maxPoints || 16} points. ${t.recorded ? 'Added as a final table.' : `${K.plural(n, 'round')} played${t.isFinished ? '' : ' so far'}.`}</p></div>
                 <div class="hrow g14 res-act"><button type="button" class="btn sec" data-do="share" aria-label="Share">${icon('share-2')}<span>Share</span></button>${run ? `<button type="button" class="btn pri" data-do="play">${icon('play')}<span>Continue<span class="which"> round ${TournamentsPage.next(t)}</span></span></button>` : ''}${menu(t)}</div></div>
             ${any ? `<div class="res"${full ? ' style="grid-template-columns:minmax(0,1fr)"' : ''}><div class="col" style="gap:30px${full ? ';max-width:620px' : ''}">${Board.podium(order, at, t)}${full ? '' : rounds(t)}</div>
-                <div class="res-table">${full ? Board.wide(t, order, at) : Board.table(t, order, at)}<div class="hrow sb" style="margin-top:20px"><div class="legend">${full ? '' : '<span><i class="w"></i>Won</span><span><i class="t"></i>Tied</span><span><i class="l"></i>Lost</span>'}</div><button type="button" class="link" data-full>${full ? 'Show fewer columns' : 'Show every column'}</button></div></div>${full ? `<div style="max-width:620px">${rounds(t)}</div>` : ''}</div>`
+                <div class="res-table">${full ? Board.wide(t, order, at) : Board.table(t, order, at)}<div class="hrow sb" style="margin-top:20px"><div class="legend">${full ? '' : '<span><i class="w"></i>Won</span><span><i class="t"></i>Tied</span><span><i class="l"></i>Lost</span>'}</div><button type="button" class="link" data-full>${full ? 'Show fewer columns' : 'Show every column'}</button></div></div>${full ? `<div class="res-more">${rounds(t)}</div>` : ''}</div>`
                 : `<div class="res"><div>${rounds(t)}</div><div class="empty"><b>The standings start after the first round</b>Nobody has played a match yet.</div></div>`}`);
         root.querySelectorAll('.under').forEach(u => { u.hidden = !matchMedia('(max-width: 759px)').matches; });
     }
@@ -100,17 +104,31 @@ window.ResultsPage = (() => {
     }
 
     async function save() {
-        const n = editing, log = matchHistoryLog.find(r => r.round === n), error = document.getElementById('edit-error');
+        const n = editing, t = record(), log = t && (t.matchHistory || []).find(r => r.round === n), error = document.getElementById('edit-error');
         if (!log) return;
+        const max = t.maxPoints || 16, replay = fresh(n), was = (m, i) => scores[i][0] === m.score1 && scores[i][1] === m.score2;
         const scores = log.matches.map((m, i) => [1, 2].map(k => { const v = root.querySelector(`[data-edit="${i}"][data-n="${k}"]`).value.trim(); return /^\d+$/.test(v) ? +v : NaN; }));
         if (scores.some(([a, b]) => Number.isNaN(a) || Number.isNaN(b))) { error.textContent = 'Fill in both scores on every court.'; return; }
-        if (scores.some(([a, b]) => a + b !== maxPoints)) { error.textContent = `The two scores of a match add up to ${maxPoints}.`; return; }
-        if (scores.every(([a, b], i) => a === log.matches[i].score1 && b === log.matches[i].score2)) { editing = null; return render(); }
+        if (log.matches.some((m, i) => !was(m, i) && scores[i][0] + scores[i][1] !== max)) { error.textContent = `The two scores of a match add up to ${max}.`; return; }
+        if (log.matches.every(was)) { editing = null; return render(); }
+        if (!replay) return correct(n, log, scores);
         const last = lastPlayedRound();
         if (last > n && !isAmericanoFormat() && !await K.ask({ title: `Change round ${n}?`, text: `Round${last > n + 1 ? `s ${n + 1} to ${last} keep their` : ` ${last} keeps its`} pairings. The points and standings are worked out again.`, yes: 'Save the scores' })) return;
         editing = null;
         if (!editRoundScores(n, scores)) await K.tell('These scores are locked', 'The tournament was closed for more than 15 minutes, so earlier rounds can no longer be changed.');
         else K.toast(`Round ${n} is corrected.`);
+        render();
+    }
+    // The master corrects a round that is locked. A new winner is worth a question.
+    async function correct(n, log, scores) {
+        const keys = logKeys(log), copy = JSON.parse(JSON.stringify(record())), before = K.leaders(record()).map(K.pair);
+        if (!correctRound(copy, n, scores)) return K.tell('This round can’t be corrected', 'Its names don’t match the table any more.');
+        const after = K.leaders(copy).map(K.pair), names = l => K.list(l);
+        if (copy.isFinished && names(after) !== names(before) && !await K.ask({ title: 'This changes the winner', text: `${names(after)} ${after.length > 1 ? 'share first place' : 'wins'} instead of ${names(before)}. Titles and averages follow.`, yes: 'Save the scores' })) return;
+        // A tournament that was trimmed on this device is fetched in full first.
+        if (copy._slim && !await CloudSync.loadFull(id)) return K.tell('This can’t be saved now', 'The full tournament is in the online database. Connect to the internet and try again.');
+        editing = null;
+        if (correctScores(id, n, keys, scores)) K.toast(`Round ${n} is corrected.`); else await K.tell('This round has changed', 'Someone else changed it a moment ago. Look at it again.');
         render();
     }
     root.addEventListener('click', async e => {
@@ -137,8 +155,9 @@ window.ResultsPage = (() => {
         const d = e.target.dataset;
         if (d.edit === undefined) return;
         const v = e.target.value.replace(/\D/g, ''), other = root.querySelector(`[data-edit="${d.edit}"][data-n="${3 - +d.n}"]`);
-        e.target.value = v === '' ? '' : String(Math.min(maxPoints, +v));
-        other.value = v === '' ? '' : String(maxPoints - +e.target.value);
+        const max = record().maxPoints || 16;
+        e.target.value = v === '' ? '' : String(Math.min(max, +v));
+        other.value = v === '' ? '' : String(max - +e.target.value);
     });
     root.addEventListener('keydown', e => { if (e.key === 'Escape') { close(); if (editing) { editing = null; render(); } } if (e.key === 'Enter' && e.target.dataset.edit !== undefined) save(); });
     matchMedia('(max-width: 759px)').addEventListener('change', render);

@@ -94,6 +94,8 @@ window.CloudSync = (() => {
     const isMaster = () => signedIn() && state.role === 'master';
     const MASTER_ONLY = 'Only the master can delete or change things saved in the online database. Ask the person who holds it.';
     function mayDeleteTournament(rec) { return !rec || (!rec._synced && !rec._base) || state.api === 'none' || isMaster(); }
+    // Correcting scores that are saved and locked: the same rule.
+    const mayCorrect = mayDeleteTournament;
     function mayChangePhoto(kind, name) {
         const p = readPhotos()[photoKey(kind, name)];
         return !p || !p.data || !p.synced || state.api === 'none' || isMaster();
@@ -604,5 +606,5 @@ window.CloudSync = (() => {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => syncNow());
     else syncNow();
 
-    return { follow: fn => { followed = fn; }, getProfile, setProfile, mayChangeProfile, MASTER_ONLY, mayDeleteTournament, mayChangePhoto, isMaster, getPhoto, setPhoto, writeLocal, queueSave, queueDelete, loadFull, fetchOne, syncNow, setKey, status, hasKey: signedIn, hasStoredKey: () => !!getKey(), canWrite, state, account, login, logout, changePassword, request: api };
+    return { follow: fn => { followed = fn; }, getProfile, setProfile, mayChangeProfile, MASTER_ONLY, mayDeleteTournament, mayCorrect, mayChangePhoto, isMaster, getPhoto, setPhoto, writeLocal, queueSave, queueDelete, loadFull, fetchOne, syncNow, setKey, status, hasKey: signedIn, hasStoredKey: () => !!getKey(), canWrite, state, account, login, logout, changePassword, request: api };
 })();

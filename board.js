@@ -29,14 +29,18 @@ window.Board = (() => {
         return `<div role="table" aria-label="Standings"><div class="tr th" role="row"><span class="c1" role="columnheader"><span class="sr-only">Place</span></span><span class="c2" role="columnheader">${player ? 'Player' : 'Pair'}</span><span class="c3" role="columnheader">Points a match</span><span class="c4" role="columnheader">Won, tied, lost</span><span class="c5" role="columnheader">Diff<span class="long">erence</span></span></div>
             ${order.map((p, i) => { const n = matchesPlayed(p), name = esc(K.pair(p.name)); return `<div class="tr" role="row"><b class="c1" role="cell">${n ? at[i] : '–'}</b><div class="c2" role="cell">${K.av(p.name, 32, kind(t))}<div style="min-width:0">${player ? `<a ${to(p.name)} style="color:inherit;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${name}</b></a>` : `<b>${name}</b>`}${t.format === 'beat-the-box' ? `<small class="mu">Box ${p.currentBox || '–'}</small>` : ''}<div class="under" hidden style="margin-top:4px">${squares(p)}</div></div></div><b class="c3" role="cell">${n ? K.average2(avgActual(p)) : '–'}</b><div class="c4" role="cell">${squares(p)}</div><span class="c5" role="cell">${n ? K.signed(diffOf(p)) : '–'}</span></div>`; }).join('')}</div>`;
     }
-    // Everything the app knows about each player in this tournament.
+    // Everything the app knows about each player in this tournament: [name of the column, its value for p,
+    // the name on two lines for the picture]. The full table and the shared picture show the same.
+    function columns(t, order) {
+        const runs = Rating.streaks(t.matchHistory, order.map(p => p.name), K.isTeam(t.format)), log = (t.matchHistory || []).length > 0, mm = !/americano/.test(t.format) && !t.recorded, hybrid = t.format === 'hybrid' && !t.recorded;
+        return [['Points a match', p => K.average2(avgActual(p)), 'Points\na match'], ['Points won', p => K.whole(actualPts(p)), 'Points\nwon'], ['Points lost', p => K.whole(actualLost(p)), 'Points\nlost'], ['Difference', p => K.signed(diffOf(p)), 'Diff'], ['Won', p => `${Math.round(winRate(p) * 100)}%`],
+            ['Matches', p => matchesPlayed(p)], ['W', p => p.wins || 0], ['T', p => p.ties || 0], ['L', p => p.losses || 0], ...(log ? [['Best run', p => runs.get(p.name) || 0, 'Best\nrun']] : []), ...(t.format === 'beat-the-box' ? [['Box', p => p.currentBox || '–']] : []),
+            ...(t.recorded ? [] : [['Rests', p => p.byeCount || 0]]), ...(hybrid && typeof getActualPoints === 'function' ? [['For challenges', p => K.whole(getActualPoints(p, t.hybridState, t.matchHistory)), 'For\nchallenges']] : []), ...(mm ? [['For pairing', p => K.whole(p.points), 'For\npairing']] : []), ...(order.some(p => typeof p.rating === 'number') ? [['Skill', p => (typeof p.rating === 'number' ? p.rating.toFixed(1) : '–')]] : [])];
+    }
     function wide(t, order, at) {
-        const runs = Rating.streaks(t.matchHistory, order.map(p => p.name), K.isTeam(t.format)), mm = !/americano/.test(t.format) && !t.recorded, hybrid = t.format === 'hybrid' && !t.recorded;
-        const cols = [['Points a match', p => K.average2(avgActual(p))], ['Points won', p => K.whole(actualPts(p))], ['Points lost', p => K.whole(actualLost(p))], ['Difference', p => K.signed(diffOf(p))], ['Won', p => `${Math.round(winRate(p) * 100)}%`],
-            ['Matches', p => matchesPlayed(p)], ['W', p => p.wins || 0], ['T', p => p.ties || 0], ['L', p => p.losses || 0], ['Best run', p => runs.get(p.name) || 0], ...(t.format === 'beat-the-box' ? [['Box', p => p.currentBox || '–']] : []),
-            ['Rests', p => p.byeCount || 0], ...(hybrid && typeof getActualPoints === 'function' ? [['For challenges', p => K.whole(getActualPoints(p, t.hybridState, t.matchHistory))]] : []), ...(mm ? [['For pairing', p => K.whole(p.points)]] : []), ...(order.some(p => typeof p.rating === 'number') ? [['Skill', p => (typeof p.rating === 'number' ? p.rating.toFixed(1) : '–')]] : [])];
-        return `<div class="full"><table><thead><tr><th></th><th>${kind(t) === 'player' ? 'Player' : 'Pair'}</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${order.map((p, i) => `<tr><td>${matchesPlayed(p) ? at[i] : '–'}</td><td><b style="font-weight:600">${esc(K.pair(p.name))}</b></td>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-            ${mm ? '<p class="hint" style="margin-top:12px;font-size:15px">“For pairing” adds rest points and court multipliers. It only decides who meets whom, never the ranking.</p>' : ''}`;
+        const cols = columns(t, order), player = kind(t) === 'player';
+        return `<div class="full"><table><thead><tr><th></th><th>${player ? 'Player' : 'Pair'}</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${order.map((p, i) => `<tr><td>${matchesPlayed(p) ? at[i] : '–'}</td><td>${player ? `<a ${to(p.name)} style="color:inherit">` : ''}<b style="font-weight:600">${esc(K.pair(p.name))}</b>${player ? '</a>' : ''}</td>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+            ${cols.some(c => c[0] === 'For pairing') ? '<p class="hint" style="margin-top:12px;font-size:15px">“For pairing” adds rest points and court multipliers. It only decides who meets whom, never the ranking.</p>' : ''}`;
     }
 
     /* ---------- round by round ---------- */
@@ -77,5 +81,5 @@ window.Board = (() => {
             <div class="rounds" role="group" aria-label="Rounds">${list.map(x => `<button type="button" class="key r${x === r ? ' on' : x.log ? '' : ' next'}" data-round="${x.n}" aria-label="Round ${x.n}${x.log ? '' : ', not played yet'}"${x === r ? ' aria-current="true"' : ''}>${x.log && played.length < list.length ? icon('check', 15, 3) : ''}${x.n}</button>`).join('')}</div></div>`;
     }
 
-    return { kind, podium, table, wide, rounds, listRounds, match };
+    return { kind, podium, table, columns, wide, rounds, listRounds, match };
 })();

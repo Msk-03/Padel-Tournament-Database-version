@@ -15,7 +15,7 @@ window.App = (() => {
         players: { nav: 'players', title: () => 'Players', show: () => Players.render() },
         profile: { nav: 'players', title: () => ProfilePage.title(), back: '#/players', show: (kind, key, tab) => ProfilePage.open(kind, key, tab) },
         watch: { nav: 'watch', title: () => 'Watch' },
-        record: { nav: 'tournaments', title: () => 'Add a past result', back: '#/tournaments', show: () => Recorder.open() },
+        record: { nav: 'tournaments', title: () => Recorder.title(), back: () => Recorder.back(), show: id => Recorder.open(id) },
         new: { nav: '', title: () => 'New tournament', back: () => SetupPage.back(), bare: true, show: part => SetupPage.open(part) },
         invite: { nav: 'home', title: () => 'Invite players', back: '#/home', show: id => (id === 'week' ? Games.settings() : Games.edit(id)) },
         game: { nav: 'home', title: () => Games.title(), get short() { return Games.isWeek() ? 'This week' : 'Game'; }, back: '#/home', show: id => Games.show(id) },
@@ -38,7 +38,7 @@ window.App = (() => {
             case 'players': return a ? ['profile', 'player', a, b] : ['players'];
             case 'pairs': return a ? ['profile', 'team', a, b] : ['players'];
             case 'watch': return ['watch'];
-            case 'record': return ['record'];
+            case 'record': return ['record', a];
             // addresses from before version 2
             case 'archive': return a ? ['results', a] : ['tournaments'];
             case 'analysis': return a ? ['profile', 'player', a, { teammates: 'teammates', opponents: 'opponents', method: 'how' }[b] || ''] : ['players'];
