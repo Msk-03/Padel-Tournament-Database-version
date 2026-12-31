@@ -2,7 +2,7 @@
    (tournaments.js) and by the shared page (view.js). It only draws; the pages handle the buttons. */
 window.Board = (() => {
     const K = Kit, { icon, esc, key } = K;
-    const home = /view\.html$/.test(location.pathname) ? './' : '';
+    const home = /(view|week|join)\.html$/.test(location.pathname) ? './' : '';
     const kind = t => (K.isTeam(t.format) ? 'team' : 'player');
 
     // A player's name leads to their page; on the shared page (view.js) to their matches there.
@@ -26,7 +26,7 @@ window.Board = (() => {
     const diffOf = p => K.whole(actualPts(p)) - K.whole(actualLost(p));
     function table(t, order, at) {
         const player = kind(t) === 'player';
-        return `<div role="table" aria-label="Standings"><div class="tr th" role="row"><span class="c1" role="columnheader"><span class="sr-only">Place</span></span><span class="c2" role="columnheader">${player ? 'Player' : 'Pair'}</span><span class="c3" role="columnheader">Points<span class="long"> a match</span></span><span class="c4" role="columnheader">Won, tied, lost</span><span class="c5" role="columnheader">Diff<span class="long">erence</span></span></div>
+        return `<div role="table" aria-label="Standings"><div class="tr th" role="row"><span class="c1" role="columnheader"><span class="sr-only">Place</span></span><span class="c2" role="columnheader">${player ? 'Player' : 'Pair'}</span><span class="c3" role="columnheader">Points a match</span><span class="c4" role="columnheader">Won, tied, lost</span><span class="c5" role="columnheader">Diff<span class="long">erence</span></span></div>
             ${order.map((p, i) => { const n = matchesPlayed(p), name = esc(K.pair(p.name)); return `<div class="tr" role="row"><b class="c1" role="cell">${n ? at[i] : '–'}</b><div class="c2" role="cell">${K.av(p.name, 32, kind(t))}<div style="min-width:0">${player ? `<a ${to(p.name)} style="color:inherit;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${name}</b></a>` : `<b>${name}</b>`}${t.format === 'beat-the-box' ? `<small class="mu">Box ${p.currentBox || '–'}</small>` : ''}<div class="under" hidden style="margin-top:4px">${squares(p)}</div></div></div><b class="c3" role="cell">${n ? K.average2(avgActual(p)) : '–'}</b><div class="c4" role="cell">${squares(p)}</div><span class="c5" role="cell">${n ? K.signed(diffOf(p)) : '–'}</span></div>`; }).join('')}</div>`;
     }
     // Everything the app knows about each player in this tournament.

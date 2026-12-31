@@ -30,7 +30,7 @@ window.Picture = (() => {
         const names = spec.rows.map(r => r.name).join(' ') + spec.title;
         if (document.fonts && document.fonts.load) await Promise.all([`italic 800 40px ${TITLE}`, `400 30px ${TEXT}`, `600 30px ${TEXT}`].map(f => document.fonts.load(f, names + ' 0123456789').catch(() => {})));
         const photos = new Map();
-        await Promise.all(spec.rows.map(async r => { const src = window.CloudSync && CloudSync.getPhoto ? CloudSync.getPhoto(r.kind, r.raw) : null; if (src) photos.set(r, await image(src)); }));
+        await Promise.all(spec.rows.map(async r => { const src = window.CloudSync && CloudSync.getPhoto ? CloudSync.getPhoto(r.kind, r.raw) : (window.viewPhotos || {})[`${r.kind}:${K.key(r.raw)}`]; if (src) photos.set(r, await image(src)); }));
 
         const c = document.createElement('canvas'), x = c.getContext('2d');
         const font = (size, weight = 400, family = TEXT) => { x.font = `${family === TITLE ? 'italic ' : ''}${weight} ${size}px ${family}`; };
@@ -108,10 +108,10 @@ window.Picture = (() => {
                 if (photo) { x.clip(); const s = Math.max(d / photo.width, d / photo.height), w = photo.width * s, ph = photo.height * s; x.drawImage(photo, cx - w / 2, mid - d / 2 - (ph - d) * .12, w, ph); }
                 x.restore();
                 x.strokeStyle = photo ? css('--edge') : `hsl(${hue} ${night ? '46% 38%' : '38% 70%'})`; x.lineWidth = 2; x.beginPath(); x.arc(cx, mid, d / 2 - 1, 0, 7); x.stroke();
-                if (!photo) { font(d * .38, 700); write(K.initials(r.raw), cx, mid + d * .135, `hsl(${hue} ${night ? '88% 84%' : '62% 24%'})`, 'center'); }
+                if (!photo) { const text = K.badge(r.raw); font(d * .38 * [1, 1, 1, .84, .68, .56][Math.min(5, text.length)], 700); write(text, cx, mid + d * .135, `hsl(${hue} ${night ? '88% 84%' : '62% 24%'})`, 'center'); }
                 const lines = r.name.split(' and '), step = nameSize + 6;
                 lines.forEach((l, j) => { const s = fit(l, nameRoom, nameSize, 600, TEXT, nameSize); write(s, X + 88 + d + 16, mid + 11 + (j - (lines.length - 1) / 2) * step, ink); });
-                r.cells.forEach((v, j) => { font(j ? 29 : 32, j ? 400 : 700); write(v, right[j], mid + 11, ink, 'right'); });
+                r.cells.forEach((v, j) => { const main = j === (spec.strong || 0); font(main ? 32 : 29, main ? 700 : 400); write(v, right[j], mid + 11, ink, 'right'); });
             });
         }
         font(25, 400); write(location.host || 'PadelCenter', P, H - 34, muted);

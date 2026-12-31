@@ -6,6 +6,7 @@ window.Account = (() => {
     const ROLE = { master: 'Master', organiser: 'Organiser' };
     const dialog = $('accountDialog');
     let accounts = null, loading = false, changing = false, drafts = {}, message = {};
+    let stuck = false;   // pressed "Can't log in?": then the key box shows without a login too
     let codes = {};   // one-time codes made just now, by name: shown once, gone when the dialog closes
 
     const isMaster = () => CloudSync.isMaster() && CloudSync.state.api === 'up';
@@ -32,9 +33,15 @@ window.Account = (() => {
 
         $('syncDot').dataset.tone = st.tone;
         $('syncDetail').textContent = st.detail;
-        $('syncNowBtn').hidden = !online;
+        // Sync and keys are for organisers. Someone without a login sees them only after "Can't log in?",
+        // and the state of the database only when something is wrong with it.
+        const inside = !!a || keyed, trouble = st.tone === 'bad' || st.tone === 'warn';
+        $('syncNowBtn').hidden = !online || !inside;
         $('syncNowBtn').disabled = !!s.busy;
-        $('keyBox').hidden = !online || !!a;
+        $('keyBox').hidden = !online || !!a || !(keyed || stuck);
+        $('accountHelp').hidden = stuck;
+        $('syncState').hidden = $('syncState').previousElementSibling.hidden = online && !inside && !trouble;
+        $('syncSection').hidden = $('syncState').hidden && $('keyBox').hidden && $('installBtn').hidden;
         $('syncForget').hidden = !CloudSync.hasStoredKey();
 
         const label = a ? `Account: ${a.name}` : keyed ? 'Account: using a key' : 'Log in';
@@ -45,6 +52,7 @@ window.Account = (() => {
         dot.hidden = !(st.tone === 'bad' || st.tone === 'warn' || a || keyed);
         dot.dataset.tone = st.tone === 'bad' || st.tone === 'warn' ? 'warn' : 'good';
     }
+    const codeBox = name => { const k = lower(name); return codes[k] ? `<div class="code" role="status"><b>${esc(codes[k])}</b><button type="button" class="btn sec sm" data-acc-copy="${esc(name)}">${icon('copy', 18)}<span>Copy the message</span></button><p class="hint">Send it to ${esc(name)}. It is for the first login, works for 7 days, and is shown only now.</p></div>` : ''; };
     function renderList() {
         const box = $('accountList');
         box.hidden = !isMaster();
@@ -52,11 +60,11 @@ window.Account = (() => {
         if (!accounts) { box.innerHTML = '<h3>Accounts</h3><p class="hint">Loading…</p>'; if (dialog.open) load(); return; }
         // Someone without a page (never played, or merged into another name) is removed from here.
         const known = new Set(getSavedTournaments().flatMap(t => K.people(t)).filter(p => p && p.name).flatMap(p => [lower(p.name), ...String(p.name).split('&').map(lower)]));
-        box.innerHTML = `<h3>Accounts</h3>${accounts.map(x => `<p class="acc-row"><b>${esc(x.name)}</b><span class="mu">${ROLE[x.role]}${x.locked ? ', locked' : x.needsCode ? ', needs a new code' : x.mustChange ? ', not logged in yet' : ''}</span>${known.has(lower(x.name)) || (me() && lower(me().name) === lower(x.name)) ? '' : `<button type="button" class="link warn" data-acc-remove="${x.id}" data-name="${esc(x.name)}">Remove</button>`}</p>`).join('')}
-            <p class="hint">Create, reset or remove an account from that player’s page: open the player and press Edit.</p>`;
+        box.innerHTML = `<h3>Accounts</h3>${accounts.map(x => `<p class="acc-row"><b>${esc(x.name)}</b><span class="mu">${ROLE[x.role]}${x.locked ? ', locked' : x.needsCode ? ', needs a new code' : x.mustChange ? ', not logged in yet' : ''}</span>${(x.needsCode || x.mustChange || x.locked) && !(me() && lower(me().name) === lower(x.name)) ? `<button type="button" class="link" data-acc-code="${x.id}" data-name="${esc(x.name)}">${x.needsCode || x.locked ? 'Make a code' : 'New code'}</button>` : ''}${known.has(lower(x.name)) || (me() && lower(me().name) === lower(x.name)) ? '' : `<button type="button" class="link warn" data-acc-remove="${x.id}" data-name="${esc(x.name)}">Remove</button>`}</p>${codeBox(x.name)}`).join('')}
+            <p class="hint">With a code someone logs in for the first time. New accounts and other changes are on the player’s page, under Edit.</p>`;
     }
     function open() {
-        changing = false; accounts = null;
+        changing = false; accounts = null; stuck = false;
         $('accountError').textContent = $('syncKeyError').textContent = '';
         $('syncKey').value = '';
         $('keyBox').open = false;
@@ -73,6 +81,9 @@ window.Account = (() => {
     }
 
     $('accountBtn').addEventListener('click', open);
+    $('accountHelp').addEventListener('click', () => { stuck = true; render(); $('keyBox').open = true; $('syncKey').focus(); });
+    dialog.addEventListener('close', () => { codes = {}; });
+    dialog.addEventListener('click', e => { const b = e.target.closest('[data-acc-code]'); if (b) act(b.dataset.name, '/accounts', { method: 'PATCH', body: JSON.stringify({ id: +b.dataset.accCode, reset: true }) }, `The code for ${b.dataset.name} is ready.`); });
     $('accountLogin').addEventListener('submit', e => {
         e.preventDefault();
         const name = $('accountName').value.trim(), password = $('accountPass').value;
@@ -136,7 +147,7 @@ window.Account = (() => {
     function panel(name) {
         const k = lower(name), a = accounts.find(x => lower(x.name) === k), draft = drafts[k] || {};
         const note = message[k] ? `<p class="hint" role="status"><b>${esc(message[k])}</b></p>` : '';
-        const code = codes[k] ? `<div class="code" role="status"><b>${esc(codes[k])}</b><button type="button" class="btn sec sm" data-acc-copy="${esc(name)}">${icon('copy', 18)}<span>Copy the message</span></button><p class="hint">Send it to ${esc(name)}. It is for the first login, works for 7 days, and is shown only now.</p></div>` : '';
+        const code = codeBox(name);
         const taken = accounts.find(x => x.role === 'master' && x !== a);
         const role = current => `<label class="lb" for="acc-role">May</label><select class="in" id="acc-role" name="role"><option value="organiser"${current === 'organiser' ? ' selected' : ''}>run tournaments (organiser)</option>${taken ? '' : `<option value="master"${current === 'master' ? ' selected' : ''}>do everything (master)</option>`}</select>`;
         if (!a) return `<section><h3>Account</h3><p class="hint">With an account they can run tournaments. You get a one-time code to send them. They log in with their name and that code, then choose their own password.</p>
@@ -178,13 +189,13 @@ window.Account = (() => {
         else if (type === 'role') act(name, '/accounts', { method: 'PATCH', body: JSON.stringify({ id, role: f.get('role') }) }, 'Saved.');
         else act(name, '/accounts', { method: 'PATCH', body: JSON.stringify({ id, reset: true }) }, 'They were logged out and need the new code.');
     });
-    players.addEventListener('click', async e => {
+    [players, dialog].forEach(d => d.addEventListener('click', async e => {
         const b = e.target.closest('[data-acc-copy]');
         if (!b) return;
         const name = b.dataset.accCopy, text = `PadelCenter: log in at ${location.origin}${location.pathname} with your name, ${name}, and this one-time code as the password: ${codes[lower(name)]}. You then choose your own password.`;
         try { await navigator.clipboard.writeText(text); K.toast('Copied. Send it to them.'); }
         catch (err) { K.tell('Copy it by hand', text); }
-    });
+    }));
     players.addEventListener('close', () => { codes = {}; });
     [players, dialog].forEach(d => d.addEventListener('click', async e => {
         const b = e.target.closest('[data-acc-remove]');

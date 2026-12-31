@@ -44,6 +44,7 @@ window.HomePage = (() => {
     function headline(t) {
         const canRun = !CloudSync.state || CloudSync.state.api !== 'up' || CloudSync.canWrite() || !t || !t._synced;
         if (t) {
+            const visitor = CloudSync.state.api === 'up' && !CloudSync.canWrite() && Games.week();
             const done = K.rounds(t), round = t.currentRound || done + 1, name = K.isAuto(t) ? `Your ${K.format(t.format).short} from ${K.dayShort(t.date)}` : t.name;
             const played = done ? `with ${K.plural(done, 'round')} already played` : 'and nobody has played yet';
             if (K.planned(t)) return {
@@ -56,13 +57,22 @@ window.HomePage = (() => {
                 lead: canRun ? `${esc(name)} is waiting, ${played}.` : `${esc(K.title(t))}, ${done ? `${K.plural(done, 'round')} done` : 'just started'}. Scores appear on Watch as they come in.`,
                 phone: `${K.size(t)}, ${K.plural(t.totalCourts || 1, 'court')}, ${K.plural(done, 'round')} done`,
                 go: canRun ? `<button type="button" class="btn pri lg" data-continue="${esc(t.id)}">${icon('play')}<span>Continue round ${round}</span></button>`
-                    : `<a class="btn pri lg" href="#/watch">${icon('video')}<span>Follow the scores</span></a>`,
+                    : visitor ? `<a class="btn pri lg" href="#/week">${icon('calendar')}<span>This week’s game</span></a>` : `<a class="btn pri lg" href="#/watch">${icon('video')}<span>Follow the scores</span></a>`,
                 second: `<a class="btn sec lg only-wide" href="#/results/${encodeURIComponent(t.id)}"><span>Standings</span></a>`
             };
         }
         const last = getSavedTournaments().filter(x => x.isFinished).sort(byDate)[0], won = last ? K.leaders(last) : [];
-        // Organisers can also start by asking who is coming.
-        const invite = CloudSync.canWrite() ? `<a class="btn sec lg" href="#/invite">${icon('users')}<span>Invite players</span></a>` : '';
+        // The weekly game: for visitors it is the main thing here, for organisers the second button.
+        const w = Games.week(), g = w && w.game, run = CloudSync.canWrite(), thisWeek = main => `<a class="btn ${main ? 'pri' : 'sec'} lg" href="#/week">${icon('calendar')}<span>This week’s game</span></a>`;
+        const invite = !run ? '' : w ? thisWeek() : `<a class="btn sec lg" href="#/invite">${icon('users')}<span>Invite players</span></a>`;
+        if (w && !run) {
+            const day = g && K.weekday(g.date).split(' ')[0], open = g && g.status === 'open';
+            return {
+                title: open ? (g.n ? `${g.n} ${g.n === 1 ? 'is' : 'are'} in<br>for ${day}` : `Who’s in<br>for ${day}?`) : 'Padel,<br>every week',
+                lead: open ? `Sign-up closes ${Roster.closing(g)}. Tap your name and you’re in.` : `The next sign-up opens ${Roster.soon(w.next, w.tz)}.`, phone: '',
+                go: thisWeek(true), second: last ? `<a class="btn sec lg" href="#/results/${encodeURIComponent(last.id)}"><span>Last results</span></a>` : ''
+            };
+        }
         return last ? {
             title: 'Who’s up for<br>a game?', lead: won.length ? `${esc(K.list(won.map(K.pair)))} won ${esc(K.isAuto(last) ? `the last ${K.format(last.format).short}` : last.name)} ${esc(K.when(last.date))}.` : 'No tournament is running right now.', phone: '',
             go: `<a class="btn pri lg" href="#/new">${icon('plus')}<span>New tournament</span></a>`, second: invite || `<a class="btn sec lg" href="#/results/${encodeURIComponent(last.id)}"><span>Last results</span></a>`

@@ -115,6 +115,7 @@
         (d && d.photos || []).forEach(p => { if (p.data && /^data:image\//.test(p.data)) viewPhotos[`${p.kind}:${p.key}`] = p.data; });
         if (current) render(current);
     }).catch(() => {});
+    fetch('api/games?names=1').then(r => (r.ok ? r.json() : null)).then(d => { if (d && d.names) { K.setNames(d.names); if (current) render(current); } }).catch(() => {});
     fetch('api/stream', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(s => { if (s && s.enabled) $('watch-link').hidden = false; }).catch(() => {});
     load();
 })();

@@ -156,7 +156,7 @@ window.ProfilePage = (() => {
         if (!s) return shortfall();
         const all = A.teammates(load(), ui.key, f), good = all.filter(x => x.enough), few = all.filter(x => !x.enough).sort((a, b) => b.matches - a.matches || a.name.localeCompare(b.name)), best = good[0];
         if (!all.length) return empty('No teammates to show', 'Only the final tables of these tournaments were saved, without who played with whom.');
-        return `<div class="pf-people"><h2>${best ? `Best teammate: ${esc(best.name)}` : 'Teammates'}</h2><p class="hint" style="margin:6px 0 20px">${other}Ranked by matches won together, then by points.${missing(s, f)} Press a name to see the matches.</p>${people(good, few, min, x => [[pct(x.winPct), 'won'], [x.matches, x.matches === 1 ? 'match' : 'matches'], [K.average2(x.avgScored), 'points'], [x.longest || '–', x.longest === 1 ? 'win in a row' : 'wins in a row']],
+        return `<div class="pf-people"><h2>${best ? `Best teammate: ${esc(best.name)}` : 'Teammates'}</h2><p class="hint" style="margin:6px 0 20px">${other}Ranked by matches won together, then by points.${missing(s, f)} Press a name to see the matches.</p>${people(good, few, min, x => [[pct(x.winPct), 'won'], [x.matches, x.matches === 1 ? 'match' : 'matches'], [K.average2(x.avgScored), 'points a match'], [x.longest || '–', x.longest === 1 ? 'win in a row' : 'wins in a row']],
             x => `<p class="hint mnote">${record(x)}. ${x.current > 1 ? `The last ${x.current} together were all ${({ W: 'won', L: 'lost', T: 'tied' })[x.currentResult]}. ` : ''}${person(x.key, `Open ${x.name}’s page`)}</p>${log(x.list, 'log')}`, 'Teammates')}</div>`;
     }
     function opponents() {

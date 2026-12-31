@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.5.0 – 2026-12-31
+
+After the plan "One link for every week".
+
+**One link for every week**
+- `week.html`: sign-up from Sunday 12:00 PM, matches from Tuesday 5:00 PM, results until the next Sunday. It starts again by itself. "Copy text for the group" gives the line for the group's description.
+- Courts and number of players are no longer asked. Courts follow the list (1 up to 6 players, 2 from 7, 3 from 10, 4 from 13 …) and there is no limit, until an organiser changes them for one week or in the weekly settings. The same for links to a single game.
+- Matches with standings on the link, for every round; results with podium, "Share the picture" and the next sign-up.
+- "Play one more?" after the last score, with who is staying, new players, format, courts and points. Results for each game and for the night together.
+- Players can drop out after closing, until the first score; the matches are made again. With fewer than 4 left the list opens again.
+- "Scores still to come" after 11:30 PM, skip this week or next week, weekly settings.
+
+**Other fixes from the plan**
+- Accounts: "Make a code" beside everyone who needs one, in the account menu.
+- Without a login, this week's game is the main button.
+- On phones, Invite players is at the top of Tournaments.
+- Badges have as many letters as it takes to be different (HAN, HAR, HASA, HASS), and every player has one fixed colour on every page, TV view included.
+- "Points a match" on phones too.
+- The Log in window no longer shows "Sync now" and "Use a key"; "Can't log in?" leads to the key.
+
 ## 2.4.1 – 2026-12-31
 
 - Player page, "Compare two months": the change in matches won is a percentage again (+7%), and always the difference of the two percentages shown.

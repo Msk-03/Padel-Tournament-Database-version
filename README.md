@@ -28,7 +28,7 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
 - **Fair rest points** (other formats): from 1.0x scores, a resting player gets their own average points per match, or half the match points if they haven't played yet; then times the multiplier of the court their standing puts them on
 - **Results:** podium, table and every round, with the pairings still to come for Americano formats. Scores of earlier rounds can be corrected until 15 minutes after Save and exit
-- **Sign-up link:** ask your group who is coming. Players tap a link, choose their name, and the tournament makes itself when the list closes (see "Players sign up with a link")
+- **One link for every week:** sign-up, matches and results on one address that follows the week by itself, and "Play one more?" after each game (see "One link for every week")
 - **Tournaments:** everything is saved as you go; continue, review, share or delete it later
 - **Online database:** tournaments sync to Postgres, so every phone and laptop shows the same and nothing is lost when a browser is cleared
 - **Players:** two tabs. **Leaderboard** ranks by average points per match, then win %, then points difference; players equal in all three share the rank. It starts at 30 matches (latest 30, all time, last 3 or 6 months, this year) or at 2 tournaments (one month, or dates you choose). **Everyone** lists all players of the period from A to Z, without ranks. The main view uses each player's latest 30 matches, or a few less when an older tournament was saved as a final table, which can't be split; the number is shown. Titles, podiums and best finish are career totals, or those of the period. Dates go back 5 years at most and never into the future
@@ -139,15 +139,31 @@ Every round of an Americano is drawn when the tournament is created. The numbers
 - The schedules are kept in `pairings.js` for 4 to 32 players. On all courts they take the fewest rounds possible up to 17 players (8 players on 2 courts: 7 rounds).
 - Team Americano works the same way: all rounds are ready, partners are fixed. With more pairs than the courts can take, a pair may meet another one twice.
 
-### Players sign up with a link
+### One link for every week
 
-1. An organiser presses **Invite players** (Tournaments page, or **Let players sign up** in step 2 of a new tournament), fills in when, where, the format, courts and places, and gets a link.
-2. **Send to WhatsApp** opens WhatsApp with the message written; choose the group and send it. The app itself is not connected to WhatsApp, and can't read replies or reactions in the group.
-3. Players open the link and tap their name, without an account. The phone remembers the name, so the next time it is one tap. Whoever comes after the last place goes on the waiting list and moves up when someone drops out.
-4. When the list closes, the server makes the tournament, with the same engine as **New tournament**: courts as far as the players fill them, and all rounds for the Americano formats. The same link then leads to the matches. With fewer than 4 players (2 pairs) the list stays open until there are enough.
-5. Until the first score, organisers can add or remove people, change the details, make new matches or cancel. Each change to who plays makes the matches again. After the first score the tournament is changed on its own page.
+`week.html` is one address for the weekly game. Paste it into the description of your WhatsApp group once: on the page **This week**, **Copy text for the group** gives the link with a line about the times. The page follows the week by itself (times at the club, `Asia/Riyadh` unless changed):
 
-A name can be taken off by the phone that put it there, or by an organiser; one phone can sign up 6 names. A cookie with a random number recognises the phone. The tournament is made by the first visit after the closing time, by anyone, to the link or the app (or by the daily job), so nobody notices a wait. Lists are deleted 90 days after the game.
+| From | The link shows |
+|---|---|
+| Sunday 12:00 PM | **Sign up:** players tap their name, without an account. The phone remembers it |
+| Tuesday 5:00 PM | **Matches:** every round and court, with the standings |
+| When the night is over, at the latest Tuesday 11:30 PM | **Results** of each game and of the night together, and when the next sign-up opens |
+
+- **Courts and players are not asked.** Courts follow the list: 1 up to 6 players, 2 from 7, 3 from 10, 4 from 13, 5 from 17. A court needs four players, so with 7 the page says one more fills the second court; if nobody comes, the matches are on as many courts as the players fill. There is no limit on places. Organisers can fix the courts and limit the places for one week (**Change this week**) or always (**Weekly settings**); with a limit there is a waiting list.
+- **Play one more?** After the last score the app asks the organiser. Yes: tick who stays, add others, change format, courts or points, and game 2 starts on the same link. No: the results are final. "Both together" is all points divided by all matches; each game stays a tournament of its own for titles and rankings.
+- **Fewer than 4 players** (2 pairs) at closing time: the list stays open until there are enough. If someone makes that evening's tournament by hand, the link shows that one.
+- **Someone drops out after closing:** the first one waiting gets the place and the matches are made again, until the first score is in.
+- **Scores missing at 11:30 PM:** the page says "Scores still to come" and goes final when they are in.
+- **Skip this week**, **Skip next week**: the link says so and shows the last results.
+- Days, times, format and points are in **Weekly settings**, for organisers. "We play every week" switches it off.
+
+The list closes and the matches are made by the first visit after the closing time, to the link or the app, so nobody notices a wait. WhatsApp doesn't tell the group when the page changes.
+
+### A link for a single game
+
+**Invite players** (Tournaments page, or **Let players sign up** in step 2 of a new tournament) makes a separate link for one game, `join.html?g=…`, that works in the same way: sign-up, matches, results. **Send to WhatsApp** opens WhatsApp with the message written. The app itself is not connected to WhatsApp and can't read replies or reactions there.
+
+A name can be taken off by the phone that put it there, or by an organiser; one phone can sign up 6 names. A cookie with a random number recognises the phone. Lists are deleted 90 days after the game.
 
 ### Sharing standings
 
@@ -177,8 +193,8 @@ GitHub Pages only hosts static files, so the app runs there exactly as before: e
 | `player_photos` | player or team | small photo |
 | `player_profiles` | player or team | nickname, playing side |
 | `deleted_tournaments` | deleted tournament | id, so devices remove only what was deleted on purpose |
-| `app_settings` | setting | live stream video links |
-| `games`, `game_players` | sign-up list, name on it | when, where, format, places, closing time, the tournament it became; names in order of signing up |
+| `app_settings` | setting | live stream video links, the weekly settings |
+| `games`, `game_players` | sign-up list, name on it | when, where, format, courts and places (0: automatic, no limit), closing time, the week, the tournaments it became; names in order of signing up |
 | `devices` | phone that signed someone up | the name to offer next time |
 | `accounts`, `sessions` | account, login | name, access, hashed password; logins that are still valid |
 
@@ -211,8 +227,8 @@ The full schema is in `db/schema.sql`.
 | GET | `/api/tournaments?ids=a,b` | public | full records (up to 25) |
 | PUT | `/api/tournaments` | `x-admin-key` or `x-session` header | create or update a tournament |
 | DELETE | `/api/tournaments?id=a` | master key | delete a tournament and its results |
-| GET | `/api/games`, `/api/games?id=a` | public | games coming up; one sign-up list |
-| POST | `/api/games` | public to join and leave, organisers for the rest | sign up, leave, create, edit, make the matches, cancel |
+| GET | `/api/games`, `?week=1`, `?id=a` | public | games coming up; this week; one game |
+| POST | `/api/games` | public to join and leave, organisers for the rest | sign up, leave, create, edit, make the matches, one more, night over, skip a week, weekly settings, cancel |
 | GET, PUT | `/api/photos`, `/api/profiles` | public to read, key to change | player photos and details |
 | POST | `/api/auth` | public | log in, log out, change password |
 | GET, POST, PATCH, DELETE | `/api/accounts` | master | accounts of organisers |
@@ -237,9 +253,10 @@ kit.js                  Icons, names, dates, format names, player circles, quest
 ui.js                   Addresses, header, day and night, share, delete, install
 home.js                 Home
 setup.js                New tournament, three steps
-games.js                Invite players: the form, a game's page, games coming up
-roster.js               A sign-up list (used by games.js and join.html)
-join.html, join.js      The page behind the sign-up link
+games.js                Invite players, weekly settings, games coming up, "Play one more?"
+roster.js               The page behind the link: sign-up, matches, results (also in the app)
+night.js                Its matches and results, the night together, who stays
+week.html, join.html    The weekly link and the link of a single game (both use join.js)
 live.js                 Live round
 tournaments.js          Tournaments list and the Results page
 board.js                Podium, table and rounds (Results and the shared page)
@@ -266,6 +283,7 @@ api/_lib/db.js          Database connection, organiser key check, validation
 api/_lib/schema.js      Table definitions (created automatically)
 api/_lib/records.js     Saving a tournament (used by tournaments.js and games.js)
 api/_lib/games.js       Closing a list and making the tournament from it
+api/_lib/week.js        When the weekly sign-up opens and closes, and its settings
 api/_lib/engine.js      Runs the app's engine (app.js) on the server
 db/schema.sql           Same schema as plain SQL
 package.json            Declares the Neon driver for the API
@@ -276,7 +294,7 @@ vercel.json             Vercel settings (no-cache for the service worker)
 
 - **Icons:** replace `padel_app_icon.png` (192×192) and `padel_app_icon_512.png` (512×512) with your own artwork.
 - **Colours:** edit the two sets of CSS variables at the top of `style.css`, and the same colours in `art.js` for the drawings.
-- **Cache updates:** after changing files, bump `CACHE` in `sw.js` (e.g. `padel-center-v78`), and add new files to its list, so installed copies refresh.
+- **Cache updates:** after changing files, bump `CACHE` in `sw.js` (e.g. `padel-center-v79`), and add new files to its list, so installed copies refresh.
 - **Analytics:** `index.html` includes a Google Analytics tag. Remove the `gtag` block in `<head>` or replace the ID with your own.
 
 ## Browser support

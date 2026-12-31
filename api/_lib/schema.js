@@ -182,6 +182,14 @@ export const SCHEMA = [
     joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (game_id, name_key)
   )`,
+  // v2.5: the weekly game (week: the day it is played), when its results go final, further tournaments of the
+  // same night, and when an organiser said the night is over. courts 0: as many as the players fill;
+  // places 0: no limit.
+  `ALTER TABLE games ADD COLUMN IF NOT EXISTS week DATE`,
+  `ALTER TABLE games ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ`,
+  `ALTER TABLE games ADD COLUMN IF NOT EXISTS more JSONB NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE games ADD COLUMN IF NOT EXISTS over_at TIMESTAMPTZ`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS games_week_idx ON games (week) WHERE week IS NOT NULL`,
   // The name someone chose on a device, so next time one tap is enough.
   `CREATE TABLE IF NOT EXISTS devices (
     device  TEXT PRIMARY KEY,

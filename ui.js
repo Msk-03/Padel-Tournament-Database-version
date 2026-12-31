@@ -17,8 +17,8 @@ window.App = (() => {
         watch: { nav: 'watch', title: () => 'Watch' },
         record: { nav: 'tournaments', title: () => 'Add a past result', back: '#/tournaments', show: () => Recorder.open() },
         new: { nav: '', title: () => 'New tournament', back: () => SetupPage.back(), bare: true, show: part => SetupPage.open(part) },
-        invite: { nav: 'home', title: () => 'Invite players', back: '#/home', show: id => Games.edit(id) },
-        game: { nav: 'home', title: () => Games.title(), short: 'Game', back: '#/home', show: id => Games.show(id) },
+        invite: { nav: 'home', title: () => 'Invite players', back: '#/home', show: id => (id === 'week' ? Games.settings() : Games.edit(id)) },
+        game: { nav: 'home', title: () => Games.title(), get short() { return Games.isWeek() ? 'This week' : 'Game'; }, back: '#/home', show: id => Games.show(id) },
         live: { nav: 'home', title: () => LivePage.title(), back: '#/home', bare: true, show: () => LivePage.render() }
     };
     let page = '';        // the open page
@@ -30,6 +30,7 @@ window.App = (() => {
             case '': case 'home': return ['home'];
             case 'new': return ['new', a];
             case 'live': return ['live', a];
+            case 'week': return a === 'settings' ? ['invite', 'week'] : ['game', 'week'];
             case 'invite': return ['invite', ''];
             case 'games': return a ? (b === 'edit' ? ['invite', a] : ['game', a]) : ['home'];
             case 'tournaments': return ['tournaments'];
@@ -72,7 +73,17 @@ window.App = (() => {
         WatchPage.toggle(name === 'watch');
         header();
     }
+    // The main button: a new tournament for whoever runs them, this week's game for everyone else.
+    function mainButton() {
+        const week = CloudSync.state.api === 'up' && !CloudSync.canWrite() && Games.week(), href = week ? '#/week' : '#/new', name = week ? 'This week’s game' : 'New tournament';
+        [[$('topNew'), 22, 2.2], [document.querySelector('.mplus'), 30, 2.6]].forEach(([a, size, w]) => {
+            if (a.getAttribute('href') === href) return;
+            a.setAttribute('href', href); a.setAttribute('aria-label', name);
+            a.innerHTML = K.icon(week ? 'calendar' : 'plus', size, w) + (a.id ? `<span>${name}</span>` : '');
+        });
+    }
     function header() {
+        mainButton();
         const p = PAGES[page], title = p.title();
         document.title = page === 'home' ? 'PadelCenter' : `${title} · PadelCenter`;
         document.querySelectorAll('[data-nav]').forEach(a => { const on = a.dataset.nav === p.nav; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
@@ -129,6 +140,7 @@ window.App = (() => {
     function finished(id) {
         go(`#/results/${encodeURIComponent(id)}`, true);
         confetti();
+        Games.ended(id);
     }
     // The table as a picture; the link is there too (picture.js).
     function share(id) {

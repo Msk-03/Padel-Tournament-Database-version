@@ -88,6 +88,7 @@
     const thisYear = () => new Date().getFullYear();
     // "27 November 2026", "November 2026". In titles and sentences dayShort leaves this year out.
     const day = date => { const p = parts(date); return p ? `${p.d} ${MONTHS[p.m - 1]} ${p.y}` : 'no date'; };
+    const weekday = date => { const p = parts(date); return p ? `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(p.y, p.m - 1, p.d).getDay()]} ${p.d} ${MONTHS[p.m - 1]}${p.y === thisYear() ? '' : ' ' + p.y}` : 'no date'; };
     const dayShort = date => { const p = parts(date); return p ? `${p.d} ${MONTHS[p.m - 1]}${p.y === thisYear() ? '' : ' ' + p.y}` : 'no date'; };
     const month = ym => { const p = parts(ym + '-01'); return p ? `${MONTHS[p.m - 1]} ${p.y}` : 'No date'; };
     // The oldest date that can be chosen: five years ago today.
@@ -149,38 +150,49 @@
 
     /* ---------- player circles ---------- */
     // Worked out from all saved tournaments, and kept only while one page is being drawn.
-    let known = null;
+    let known = null, extra = [];
+    // Pages without the saved tournaments (the link, the TV view) get the names from the server.
+    const setNames = list => { extra = list || []; known = null; };
+    // The letters in the circle: two, and more for as long as someone else has the same ones.
+    // Hani HAN, Haris HAR, Hasan HASA, Hassan HASS; Ziyad K ZK, Ziyad D ZD.
+    const letters = (name, more) => { const p = String(name).trim().split(/\s+/); return (p.length > 1 ? [...p[0]].slice(0, 1 + more).join('') + [...p[p.length - 1]][0] : [...p[0]].slice(0, 2 + more).join('')).toUpperCase(); };
+    function badges(names) {
+        const list = [...names].map(([k, name]) => ({ k, name, more: 0 }));
+        for (let turn = 0; turn < 4; turn++) {
+            const same = new Map();
+            list.forEach(x => { const b = letters(x.name, x.more); same.set(b, [...(same.get(b) || []), x]); });
+            const twice = [...same.values()].filter(g => g.length > 1);
+            if (!twice.length) break;
+            twice.forEach(g => g.forEach(x => { x.more++; }));
+        }
+        return new Map(list.map(x => [x.k, letters(x.name, x.more)]));
+    }
     function facts() {
         if (known) return known;
         setTimeout(() => { known = null; });
-        const age = t => Number(String(t.id).replace(/\D/g, '')) || 0, all = typeof getSavedTournaments === 'function' ? getSavedTournaments().sort((a, b) => age(a) - age(b)) : [];
-        const hues = new Map(), letters = new Map(), seen = new Map(), days = new Map(), games = new Map();
-        // Everyone has a colour of their own. Players with the same two letters (Hani, Haris) get colours that
-        // are far apart. Counted from the oldest tournament on, so a new player changes nobody's colour.
-        const add = name => {
-            const k = key(name), two = initials(name);
-            if (!k || hues.has(k)) return;
-            if (!letters.has(two)) letters.set(two, letters.size);
-            const i = seen.get(two) || 0;
-            seen.set(two, i + 1);
-            hues.set(k, Math.round((letters.get(two) * 47 + i * 137.5) % 360));
-        };
-        all.forEach(t => {
-            people(t).forEach(p => { if (p && p.name) { add(p.name); if (/&/.test(p.name)) String(p.name).split('&').forEach(add); } });
+        const all = typeof getSavedTournaments === 'function' ? getSavedTournaments() : [], names = new Map(), days = new Map(), games = new Map();
+        const age = t => Number(String(t.id).replace(/\D/g, '')) || 0, add = n => { const k = key(n); if (k && !names.has(k)) names.set(k, n); };
+        all.sort((a, b) => age(a) - age(b)).forEach(t => {
+            people(t).forEach(p => { if (p && p.name) String(p.name).split('&').forEach(add); });
             const same = `${t.date}|${key(isAuto(t) ? format(t.format).short : t.name)}`;
             days.set(same, [...(days.get(same) || []), t.id]);
         });
+        extra.forEach(add);
         days.forEach(ids => { if (ids.length > 1) ids.forEach((id, i) => games.set(id, `game ${i + 1}`)); });
-        return known = { hues, games };
+        return known = { badges: badges(names), games };
     }
+    const badge = name => (/&/.test(name) ? initials(name) : facts().badges.get(key(name)) || initials(name));
+    // One fixed colour for each player, worked out from the name alone, so it is the same on every page and
+    // device. The start number was chosen so that the names in this group are far apart.
     function hue(name) {
-        const k = key(name), h = facts().hues.get(k);
-        return h !== undefined ? h : [...k].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
+        let h = 267470;
+        for (const c of key(name)) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+        return (((h ^ (h >>> 15)) >>> 0) % 24) * 15;
     }
     const FONT = { 28: 10, 32: 12, 34: 12, 36: 13, 38: 14, 40: 14, 42: 15, 44: 16, 48: 17, 96: 34 };
     function av(name, px = 40, kind = 'player') {
-        const photo = window.CloudSync && CloudSync.getPhoto ? CloudSync.getPhoto(kind, name) : (window.viewPhotos || {})[`${kind}:${key(name)}`];
-        return `<span class="av${photo ? ' has-photo' : ' hue'}" style="${photo ? '' : `--h:${hue(name)};`}width:${px}px;height:${px}px;font-size:${FONT[px] || Math.round(px * .36)}px" aria-hidden="true">${photo ? `<img src="${esc(photo)}" alt="">` : esc(initials(name))}</span>`;
+        const photo = window.CloudSync && CloudSync.getPhoto ? CloudSync.getPhoto(kind, name) : (window.viewPhotos || {})[`${kind}:${key(name)}`], text = badge(name);
+        return `<span class="av${photo ? ' has-photo' : ' hue'}" style="${photo ? '' : `--h:${hue(name)};`}width:${px}px;height:${px}px;font-size:${Math.round((FONT[px] || px * .36) * [1, 1, 1, .84, .68, .56][Math.min(5, text.length)])}px" aria-hidden="true">${photo ? `<img src="${esc(photo)}" alt="">` : esc(text)}</span>`;
     }
     const cup = name => `<span class="win">${Art.img('cup', 'width:30px;height:26px')}<span>${esc(pair(name))}</span></span>`;
 
@@ -227,6 +239,6 @@
     }
     const tell = (title, text) => ask({ title, text, no: '' });
 
-    window.Kit = { icon, esc, key, plural, list, pair, whole, signed, average, average2, initials, MONTHS, today, earliest, day, dayShort, month, shortMonth, when, parts, FORMATS, WAYS, format, isTeam, topCourt, people, rounds, planned, size, isAuto, title, listName, game, hue, loading, placeholders, leaders, av, cup, draw, toast, ask, tell };
+    window.Kit = { icon, esc, key, plural, list, pair, whole, signed, average, average2, badge, setNames, MONTHS, weekday, today, earliest, day, dayShort, month, shortMonth, when, parts, FORMATS, WAYS, format, isTeam, topCourt, people, rounds, planned, size, isAuto, title, listName, game, hue, loading, placeholders, leaders, av, cup, draw, toast, ask, tell };
     window.showToast = toast;
 })();
