@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.4.0 – 2026-12-31
+
+**Players sign up with a link**
+- Invite players: choose when, where, format, courts and places, and send the link to your group. "Send to WhatsApp" opens WhatsApp with the message ready.
+- Players tap their name on the link's page, without an account. Places, waiting list and closing time are kept by the app. The phone remembers the name.
+- When the list closes the tournament makes itself, for every format, and the link leads to the matches.
+- Organisers can add and remove people, change the details, make new matches, close the list early or cancel, until the first score.
+- Home and Tournaments show the games coming up.
+
+**Changes elsewhere**
+- A tournament made for a later day no longer counts as "on court now" on Home, Watch and the shared page.
+- New tables `games`, `game_players` and `devices`; they are created by themselves.
+
+## 2.3.0 – 2026-12-31
+
+**Share the table as a picture**
+- Share on Results, on the live round and (new) on the Players page makes a picture of the table, with the podium up to 16 rows. Phones open their share menu, where WhatsApp is one of the choices; computers copy the picture. Saving it and sending the link are in the same window.
+- It works for running tournaments (standings so far), past results, players and pairs, and without a login or connection.
+
+**Look**
+- On the narrowest phones the line under a name in the Players list is no longer cut off.
+
 ## 2.2.0 – 2026-12-31
 
 After the review of 31 December 2026.

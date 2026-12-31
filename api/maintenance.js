@@ -7,6 +7,7 @@
 //   GET ?force=1     → purge now whatever the size (master key only)
 //   GET ?dry=1       → only report what would be removed
 import { getSql, json, route, roleOf, rankParticipants, rankPlaces, nameKey, HttpError } from './_lib/db.js';
+import { drawDue } from './_lib/games.js';
 
 const HEAVY = ['matchHistory', 'fullPrecomputedSchedule', 'partnerCountMatrix', 'lastPartnerRound', 'teamOpponentCount',
                'lastTeamOpponentRound', 'roundActiveMatches', 'sittingOutThisRound', 'beatTheBoxPositions', 'roundSnapshots', 'flowQueue'];
@@ -61,6 +62,12 @@ export default {
 
     const sql = await getSql();
     const reranked = dry ? 0 : await rerank(sql);
+    if (!dry) {
+      await drawDue(sql);
+      // Sign-up lists are only of use around the game; the tournament itself stays.
+      await sql`DELETE FROM games WHERE starts_at < now() - interval '90 days'`;
+      await sql`DELETE FROM devices WHERE used_at < now() - interval '1 year'`;
+    }
     const [{ bytes }] = await sql`SELECT pg_database_size(current_database())::bigint AS bytes`;
     const sizeMb = Math.round(Number(bytes) / 1048576);
     const over = sizeMb >= limitMb;

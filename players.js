@@ -125,7 +125,7 @@ window.Players = (() => {
     function row(r) {
         const prof = profileOf(r), board = ui.group === 'main', col = COLUMNS.find(c => c[0] === (board ? ui.sort : 'rank')), word = c => (typeof c[4] === 'function' ? c[4](r) : c[4]);
         // What a phone shows under the name: the figures that are not at the end of the row.
-        const small = !r.ranked ? games(r.played) : [ui.sort !== 'winPct' || !board ? `${r.winPct.toFixed(0)}% won` : '', ui.sort !== 'counted' || !board ? games(r.counted) : ''].filter(Boolean).join(', ');
+        const small = !r.ranked ? games(r.played) : [ui.sort !== 'winPct' || !board ? `${r.winPct.toFixed(0)}% won` : '', ui.sort !== 'counted' || !board ? games(r.counted) : ''].filter(Boolean).map((t, i) => (i ? `<i>, ${t}</i>` : t)).join('');
         const cell = c => (r.ranked || c[0] === 'titles' ? c[3](r) : c[0] === 'counted' ? r.played : '–');
         return `<a class="k row p" href="${link(r)}">${board ? `<b class="rk">${r.rank}</b>` : ''}${K.av(r.name, 40, r.kind)}<span class="p-name">${esc(K.pair(r.name))}${prof && prof.nickname ? ` <span class="few only-wide" style="display:inline;font-weight:400">“${esc(prof.nickname)}”</span>` : ''}<small class="only-phone">${small}</small></span>
             ${COLUMNS.map(c => `<span class="${c[1]}">${cell(c)}</span>`).join('')}<span class="val"><b>${cell(col)}</b>${word(col) ? `<span>${word(col)}</span>` : ''}</span></a>`;
@@ -161,7 +161,8 @@ window.Players = (() => {
                 <div class="pl-tools">${both ? seg('Who', [['kind', 'player', 'Players'], ['kind', 'team', 'Pairs']]) : ''}
                     <label class="field s">${icon('search', 20)}<span class="sr-only">Find a ${unit()}</span><input type="search" id="pl-search" placeholder="Find a ${unit()}" autocomplete="off"></label>
                     <div class="sel k only-wide">${periodSelect('pl-range')}</div>
-                    ${seg('Which players', [['group', 'main', 'Leaderboard'], ['group', 'all', 'Everyone']])}</div></div>
+                    ${seg('Which players', [['group', 'main', 'Leaderboard'], ['group', 'all', 'Everyone']])}
+                    ${ui.group === 'main' ? `<button type="button" class="round only-wide" data-share aria-label="Share the leaderboard" title="Share the leaderboard">${icon('share-2')}</button>` : ''}</div></div>
             ${ui.preset === 'custom' ? `<div class="dates"><label class="hrow g8">From <input class="in" type="date" id="pl-from" min="${K.earliest()}" max="${K.today()}" style="width:auto"></label><label class="hrow g8">To <input class="in" type="date" id="pl-to" max="${K.today()}" style="width:auto"></label><label class="check"><input type="checkbox" id="pl-unfinished"> Include tournaments still in progress</label><p class="field-error" id="pl-dates-error" role="alert" hidden></p></div>` : ''}`);
         const search = $('pl-search');
         if (search.value !== ui.query) search.value = ui.query;
@@ -193,8 +194,21 @@ window.Players = (() => {
         const name = ui.kind === 'team' ? 'Pair' : 'Player';
         const arrow = k => (ui.sort === k && !(k === 'rank' && ui.dir > 0) ? (ui.dir > 0 ? ' ↑' : ' ↓') : '');
         return `<div class="lh"><span class="p-name">${name}</span>${COLUMNS.map(([k, c, t]) => (board ? `<button type="button" class="${c}${ui.sort === k ? ' on' : ''}" data-sort="${k}" aria-label="Sort by ${t.toLowerCase()}">${t}${arrow(k)}</button>` : `<span class="${c}">${t}</span>`)).join('')}</div>
-            ${board && list.length > 1 ? `<label class="sortby only-phone">Sort by <span class="sel k s"><select id="pl-sort">${COLUMNS.map(([k, , t]) => `<option value="${k}"${ui.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>${icon('chevron-down', 18)}</span></label>` : ''}
+            ${board && list.length > 1 ? `<div class="sortby only-phone"><label for="pl-sort">Sort by</label><span class="sel k s grow"><select id="pl-sort">${COLUMNS.map(([k, , t]) => `<option value="${k}"${ui.sort === k ? ' selected' : ''}>${t}</option>`).join('')}</select>${icon('chevron-down', 18)}</span><button type="button" class="round" data-share aria-label="Share the leaderboard">${icon('share-2', 20)}</button></div>` : ''}
             <div class="col g14 list">${list.map(row).join('')}</div>`;
+    }
+
+    // The leaderboard as a picture, whatever is being searched for.
+    function share() {
+        const list = rankAll(compute().rows), name = (PERIODS.find(p => p[0] === ui.preset) || ['', ''])[1];
+        if (!list.length) return K.toast('Nobody is on the leaderboard for this period yet.');
+        const when = dated() ? `${ui.from ? K.day(ui.from) : ''} to ${ui.to ? K.day(ui.to) : ''}` : name, title = 'Leaderboard';
+        Picture.open({
+            title, lines: [ui.kind === 'team' ? `Pairs, ${when}` : when, `From ${limitText()}. Every match counts as one to ${Analysis.SCALE} points`], badge: K.day(K.today()),
+            podium: list.filter(r => r.rank <= 3).slice(0, 5).map(r => ({ n: r.rank, name: K.pair(r.name), value: K.average2(r.avg) })),
+            head: [ui.kind === 'team' ? 'Pair' : 'Player', 'Points a match', 'Won', 'Titles', 'Matches'], widths: [172, 92, 92, 122],
+            rows: list.map(r => ({ place: r.rank, name: K.pair(r.name), raw: r.name, kind: r.kind, cells: [K.average2(r.avg), `${r.winPct.toFixed(0)}%`, r.titles, r.counted] }))
+        }, Picture.fileName(`Leaderboard ${name} ${K.today()}`), `PadelCenter leaderboard, ${when}`, () => new URL('#/players', location.href).href);
     }
 
     /* ---------- chosen dates: at most 5 years back, never in the future, and "To" not before "From" ---------- */
@@ -626,6 +640,7 @@ window.Players = (() => {
             const b = e.target.closest('button');
             if (!b) return;
             const d = b.dataset;
+            if ('share' in d) { e.preventDefault(); return share(); }
             if (d.set) { ui[d.set] = d.value; ui.sort = 'rank'; ui.dir = 1; render(); const x = [...root.querySelectorAll('[data-set]')].find(y => y.dataset.set === d.set && y.dataset.value === d.value); if (x) x.focus(); }
             if (d.sort) { ui.dir = ui.sort === d.sort ? -ui.dir : d.sort === 'rank' ? 1 : -1; ui.sort = d.sort; render(); root.querySelector(`[data-sort="${d.sort}"]`).focus(); }
         });

@@ -9,14 +9,16 @@ window.App = (() => {
 
     /* ---------- the pages. nav: which button is lit; back: the arrow on a phone; bare: no bar at the bottom ---------- */
     const PAGES = {
-        home: { nav: 'home', title: () => 'Home', show: () => HomePage.render() },
-        tournaments: { nav: 'tournaments', title: () => 'Tournaments', show: () => TournamentsPage.render() },
+        home: { nav: 'home', title: () => 'Home', show: () => { HomePage.render(); Games.refresh(); } },
+        tournaments: { nav: 'tournaments', title: () => 'Tournaments', show: () => { TournamentsPage.render(); Games.refresh(); } },
         results: { nav: 'tournaments', title: () => ResultsPage.title(), short: 'Results', back: '#/tournaments', show: (id, part) => ResultsPage.open(id, part) },
         players: { nav: 'players', title: () => 'Players', show: () => Players.render() },
         profile: { nav: 'players', title: () => ProfilePage.title(), back: '#/players', show: (kind, key, tab) => ProfilePage.open(kind, key, tab) },
         watch: { nav: 'watch', title: () => 'Watch' },
         record: { nav: 'tournaments', title: () => 'Add a past result', back: '#/tournaments', show: () => Recorder.open() },
         new: { nav: '', title: () => 'New tournament', back: () => SetupPage.back(), bare: true, show: part => SetupPage.open(part) },
+        invite: { nav: 'home', title: () => 'Invite players', back: '#/home', show: id => Games.edit(id) },
+        game: { nav: 'home', title: () => Games.title(), short: 'Game', back: '#/home', show: id => Games.show(id) },
         live: { nav: 'home', title: () => LivePage.title(), back: '#/home', bare: true, show: () => LivePage.render() }
     };
     let page = '';        // the open page
@@ -28,6 +30,8 @@ window.App = (() => {
             case '': case 'home': return ['home'];
             case 'new': return ['new', a];
             case 'live': return ['live', a];
+            case 'invite': return ['invite', ''];
+            case 'games': return a ? (b === 'edit' ? ['invite', a] : ['game', a]) : ['home'];
             case 'tournaments': return ['tournaments'];
             case 'results': return a ? ['results', a, b] : ['tournaments'];
             case 'players': return a ? ['profile', 'player', a, b] : ['players'];
@@ -60,6 +64,7 @@ window.App = (() => {
     function show(name, args) {
         const p = PAGES[name], fresh = name !== page;
         if (fresh) LivePage.closePad();
+        if (name !== 'game') Games.leave();
         document.querySelectorAll('.screen').forEach(s => { s.hidden = s.id !== `${name}-screen`; });
         page = name;
         document.body.classList.toggle('no-bar', !!p.bare);
@@ -125,17 +130,20 @@ window.App = (() => {
         go(`#/results/${encodeURIComponent(id)}`, true);
         confetti();
     }
-    async function share(id) {
+    // The table as a picture; the link is there too (picture.js).
+    function share(id) {
         if (id === tournamentId && hasLive()) autoSaveCurrentTournament();
-        const t = saved(id), online = CloudSync.state.api === 'up';
+        const t = saved(id);
         if (!t) return;
-        if (!t._synced && !(online && CloudSync.canWrite())) return K.tell('There is no link yet', online ? 'This tournament is only on this device. Log in, and it is saved online so everyone can open the link.' : 'The link needs the online database, which can’t be reached right now.');
-        const url = new URL('view.html?t=' + encodeURIComponent(id), location.href).href, text = `${K.title(t)}: ${t.isFinished ? 'final standings' : 'live standings'}`;
-        if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-            try { await navigator.share({ title: text, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
-        }
-        try { await navigator.clipboard.writeText(url); K.toast('Link copied. Anyone with it can follow the standings.'); }
-        catch (e) { K.tell('Copy this link', url); }
+        const text = `${K.title(t)}: ${t.isFinished ? 'final standings' : 'live standings'}`;
+        // The address of the shared page. quiet: no message when there is none yet.
+        const link = quiet => {
+            const now = saved(id), online = CloudSync.state.api === 'up';
+            if (now && (now._synced || (online && CloudSync.canWrite()))) return new URL('view.html?t=' + encodeURIComponent(id), location.href).href;
+            if (!quiet) K.tell('There is no link yet', online ? 'This tournament is only on this device. Log in, and it is saved online so everyone can open the link.' : 'The link needs the online database, which can’t be reached right now.');
+            return '';
+        };
+        return Picture.open(Picture.ofTournament(t), Picture.fileName(`${K.title(t)} ${t.date || ''}`), text, link);
     }
     async function remove(id, name) {
         const t = saved(id);

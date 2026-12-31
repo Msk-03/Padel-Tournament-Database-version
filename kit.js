@@ -131,6 +131,8 @@
         if (/americano/.test(t.format) && log.length) return new Set(log).size;
         return t.totalRoundsPlayed !== undefined ? Math.max(t.totalRoundsPlayed, ...log) : t.totalRounds || 0;
     };
+    // Made ahead of time (from a sign-up list): its day has not come and nobody has played.
+    const planned = t => !t.isFinished && !(t.matchHistory || []).length && !t.draft && !t.drafts && String(t.date || '') > today();
     const size = t => plural(people(t).length, isTeam(t.format) ? 'pair' : 'player');
     // Names the app made itself ("Americano - 29th Dec 2026") say nothing the date and format don't.
     const AUTO = /^(standard |super |team )?(americano|mexicano|beat the box|hybrid)( \([^)]*\))?\s*[-–,]\s*(\d{4}-\d\d-\d\d|\d{1,2}(st|nd|rd|th)?\s+[a-z]{3,9}(\s+\d{4})?)$/i;
@@ -225,6 +227,6 @@
     }
     const tell = (title, text) => ask({ title, text, no: '' });
 
-    window.Kit = { icon, esc, key, plural, list, pair, whole, signed, average, average2, initials, MONTHS, today, earliest, day, dayShort, month, shortMonth, when, parts, FORMATS, WAYS, format, isTeam, topCourt, people, rounds, size, isAuto, title, listName, game, hue, loading, placeholders, leaders, av, cup, draw, toast, ask, tell };
+    window.Kit = { icon, esc, key, plural, list, pair, whole, signed, average, average2, initials, MONTHS, today, earliest, day, dayShort, month, shortMonth, when, parts, FORMATS, WAYS, format, isTeam, topCourt, people, rounds, planned, size, isAuto, title, listName, game, hue, loading, placeholders, leaders, av, cup, draw, toast, ask, tell };
     window.showToast = toast;
 })();

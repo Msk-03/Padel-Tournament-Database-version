@@ -50,7 +50,7 @@ window.LivePage = (() => {
     const may = () => CloudSync.mayDeleteTournament(getSavedTournaments().find(t => t.id === tournamentId) || null);
     function menu() {
         return `<div class="menu"><button type="button" class="round" data-menu aria-haspopup="true" aria-expanded="false" aria-label="More">${icon('ellipsis')}</button>
-            <div class="pop" hidden><button type="button" data-do="share">${icon('share-2')}Share the standings</button>
+            <div class="pop" hidden><button type="button" data-do="share">${icon('share-2')}Share the table</button>
             <button type="button" data-do="exit">${icon('log-out')}Save and exit</button>
             ${`<button type="button" class="warn" data-do="delete"${may() ? '' : ' hidden'}>${icon('trash-2')}Delete tournament</button>`}</div></div>`;
     }

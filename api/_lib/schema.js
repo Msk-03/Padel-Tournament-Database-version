@@ -151,6 +151,44 @@ export const SCHEMA = [
     expires_at TIMESTAMPTZ NOT NULL
   )`,
 
+  // v2.4: games people sign up for with a link. When the list closes, the tournament is drawn from it.
+  // drawing: when a request started to draw it, so that two visitors don't draw it twice.
+  `CREATE TABLE IF NOT EXISTS games (
+    id            TEXT PRIMARY KEY,
+    tournament_id TEXT        NOT NULL,
+    name          TEXT        NOT NULL,
+    format        TEXT        NOT NULL,
+    points        INT         NOT NULL,
+    courts        INT         NOT NULL,
+    places        INT         NOT NULL,
+    date          DATE        NOT NULL,
+    starts_at     TIMESTAMPTZ NOT NULL,
+    closes_at     TIMESTAMPTZ NOT NULL,
+    tz            TEXT        NOT NULL,
+    place         TEXT        NOT NULL DEFAULT '',
+    status        TEXT        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'drawn', 'cancelled')),
+    drawing       TIMESTAMPTZ,
+    created_by    TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  // The list, in order of signing up: as many as there are places play, the others wait. device: which browser
+  // signed the name up (a hash), so that only it or an organiser can take the name off again.
+  `CREATE TABLE IF NOT EXISTS game_players (
+    game_id   TEXT        NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    name_key  TEXT        NOT NULL,
+    name      TEXT        NOT NULL,
+    seat      BIGSERIAL,
+    device    TEXT,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (game_id, name_key)
+  )`,
+  // The name someone chose on a device, so next time one tap is enough.
+  `CREATE TABLE IF NOT EXISTS devices (
+    device  TEXT PRIMARY KEY,
+    name    TEXT        NOT NULL,
+    used_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+
   // Career totals per player, ready to query from the Neon SQL editor.
   `CREATE OR REPLACE VIEW player_career_stats AS
     SELECT p.id,

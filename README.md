@@ -28,6 +28,7 @@ A free, installable web app for running padel tournaments: Americano, Mexicano, 
 - **Americano and Team Americano** have no rest points: one total of points scored, and the highest average wins
 - **Fair rest points** (other formats): from 1.0x scores, a resting player gets their own average points per match, or half the match points if they haven't played yet; then times the multiplier of the court their standing puts them on
 - **Results:** podium, table and every round, with the pairings still to come for Americano formats. Scores of earlier rounds can be corrected until 15 minutes after Save and exit
+- **Sign-up link:** ask your group who is coming. Players tap a link, choose their name, and the tournament makes itself when the list closes (see "Players sign up with a link")
 - **Tournaments:** everything is saved as you go; continue, review, share or delete it later
 - **Online database:** tournaments sync to Postgres, so every phone and laptop shows the same and nothing is lost when a browser is cleared
 - **Players:** two tabs. **Leaderboard** ranks by average points per match, then win %, then points difference; players equal in all three share the rank. It starts at 30 matches (latest 30, all time, last 3 or 6 months, this year) or at 2 tournaments (one month, or dates you choose). **Everyone** lists all players of the period from A to Z, without ranks. The main view uses each player's latest 30 matches, or a few less when an older tournament was saved as a final table, which can't be split; the number is shown. Titles, podiums and best finish are career totals, or those of the period. Dates go back 5 years at most and never into the future
@@ -96,7 +97,8 @@ The tables are created automatically on the first request, so there is no SQL to
 |---|---|---|---|
 | See tournaments, standings and players | ✅ | ✅ | ✅ |
 | Run a tournament on their own device | ✅ (kept on that device) | ✅ (saved to the database) | ✅ |
-| Create tournaments, add past results, stream settings | ❌ | ✅ | ✅ |
+| Put a name on a sign-up list, and take it off again | ✅ (with the link) | ✅ | ✅ |
+| Create tournaments and sign-up lists, add past results, stream settings | ❌ | ✅ | ✅ |
 | Delete tournaments, merge names, change saved photos, backup, accounts | ❌ | ❌ | ✅ |
 
 The master creates, resets and removes accounts with **Edit** on that player's page. When two names are merged, the login moves to the name that is kept. Passwords are stored only as salted hashes, and logins last 90 days.
@@ -137,9 +139,21 @@ Every round of an Americano is drawn when the tournament is created. The numbers
 - The schedules are kept in `pairings.js` for 4 to 32 players. On all courts they take the fewest rounds possible up to 17 players (8 players on 2 courts: 7 rounds).
 - Team Americano works the same way: all rounds are ready, partners are fixed. With more pairs than the courts can take, a pair may meet another one twice.
 
+### Players sign up with a link
+
+1. An organiser presses **Invite players** (Tournaments page, or **Let players sign up** in step 2 of a new tournament), fills in when, where, the format, courts and places, and gets a link.
+2. **Send to WhatsApp** opens WhatsApp with the message written; choose the group and send it. The app itself is not connected to WhatsApp, and can't read replies or reactions in the group.
+3. Players open the link and tap their name, without an account. The phone remembers the name, so the next time it is one tap. Whoever comes after the last place goes on the waiting list and moves up when someone drops out.
+4. When the list closes, the server makes the tournament, with the same engine as **New tournament**: courts as far as the players fill them, and all rounds for the Americano formats. The same link then leads to the matches. With fewer than 4 players (2 pairs) the list stays open until there are enough.
+5. Until the first score, organisers can add or remove people, change the details, make new matches or cancel. Each change to who plays makes the matches again. After the first score the tournament is changed on its own page.
+
+A name can be taken off by the phone that put it there, or by an organiser; one phone can sign up 6 names. A cookie with a random number recognises the phone. The tournament is made by the first visit after the closing time, by anyone, to the link or the app (or by the daily job), so nobody notices a wait. Lists are deleted 90 days after the game.
+
 ### Sharing standings
 
-**Share** gives a link to `view.html?t=<id>`: a read-only page with the scores on court, the standings and every round. Press a name to see only that player's matches. **Show on a TV** (`&tv=1`) puts courts and table side by side, as large as the screen allows. The page reads the online database and refreshes by itself every 15 seconds (10 on a TV), so whoever runs the tournament needs to be logged in.
+**Share** (Results, the live round and the Players page) makes a picture of the whole table in the day or night colours you are using: up to 16 rows with the podium, longer tables in two columns without it. On a phone, "Send the picture" opens the phone's own share menu, where WhatsApp is one of the choices; on a computer the picture is copied, ready to paste into a chat. It can also be saved. On Android the link goes along as text; iPhones send the picture alone, because WhatsApp there drops a picture that comes with text. The picture works without a login and offline.
+
+The link is the other choice in the same window. It opens `view.html?t=<id>`: a read-only page with the scores on court, the standings and every round. Press a name to see only that player's matches. **Show on a TV** (`&tv=1`) puts courts and table side by side, as large as the screen allows. The page reads the online database and refreshes by itself every 15 seconds (10 on a TV), so whoever runs the tournament needs to be logged in.
 
 ## Deploy to GitHub Pages (no database)
 
@@ -164,6 +178,8 @@ GitHub Pages only hosts static files, so the app runs there exactly as before: e
 | `player_profiles` | player or team | nickname, playing side |
 | `deleted_tournaments` | deleted tournament | id, so devices remove only what was deleted on purpose |
 | `app_settings` | setting | live stream video links |
+| `games`, `game_players` | sign-up list, name on it | when, where, format, places, closing time, the tournament it became; names in order of signing up |
+| `devices` | phone that signed someone up | the name to offer next time |
 | `accounts`, `sessions` | account, login | name, access, hashed password; logins that are still valid |
 
 The view `player_career_stats` adds up each player's career. Example queries for the Neon SQL editor:
@@ -195,6 +211,8 @@ The full schema is in `db/schema.sql`.
 | GET | `/api/tournaments?ids=a,b` | public | full records (up to 25) |
 | PUT | `/api/tournaments` | `x-admin-key` or `x-session` header | create or update a tournament |
 | DELETE | `/api/tournaments?id=a` | master key | delete a tournament and its results |
+| GET | `/api/games`, `/api/games?id=a` | public | games coming up; one sign-up list |
+| POST | `/api/games` | public to join and leave, organisers for the rest | sign up, leave, create, edit, make the matches, cancel |
 | GET, PUT | `/api/photos`, `/api/profiles` | public to read, key to change | player photos and details |
 | POST | `/api/auth` | public | log in, log out, change password |
 | GET, POST, PATCH, DELETE | `/api/accounts` | master | accounts of organisers |
@@ -219,9 +237,13 @@ kit.js                  Icons, names, dates, format names, player circles, quest
 ui.js                   Addresses, header, day and night, share, delete, install
 home.js                 Home
 setup.js                New tournament, three steps
+games.js                Invite players: the form, a game's page, games coming up
+roster.js               A sign-up list (used by games.js and join.html)
+join.html, join.js      The page behind the sign-up link
 live.js                 Live round
 tournaments.js          Tournaments list and the Results page
 board.js                Podium, table and rounds (Results and the shared page)
+picture.js              The table as a picture, and the share window
 players.js              Players ranking, edit player, photo editor, merge names
 profile.js              A player's or pair's page
 record.js, names.js     Add a past result, and its list of saved names
@@ -232,6 +254,7 @@ backup.js, xlsx.js      Excel backup
 bgremove.js             Photo background removal
 sw.js, manifest.json    Offline use and installing
 api/tournaments.js      Vercel function: read/save/delete tournaments
+api/games.js            Vercel function: sign-up lists
 api/health.js           Vercel function: status check
 api/auth.js             Vercel function: log in and out
 api/accounts.js         Vercel function: accounts (master)
@@ -241,6 +264,9 @@ api/stream.js           Vercel function: live stream links
 api/maintenance.js      Vercel function: daily clean-up
 api/_lib/db.js          Database connection, organiser key check, validation
 api/_lib/schema.js      Table definitions (created automatically)
+api/_lib/records.js     Saving a tournament (used by tournaments.js and games.js)
+api/_lib/games.js       Closing a list and making the tournament from it
+api/_lib/engine.js      Runs the app's engine (app.js) on the server
 db/schema.sql           Same schema as plain SQL
 package.json            Declares the Neon driver for the API
 vercel.json             Vercel settings (no-cache for the service worker)
@@ -250,7 +276,7 @@ vercel.json             Vercel settings (no-cache for the service worker)
 
 - **Icons:** replace `padel_app_icon.png` (192×192) and `padel_app_icon_512.png` (512×512) with your own artwork.
 - **Colours:** edit the two sets of CSS variables at the top of `style.css`, and the same colours in `art.js` for the drawings.
-- **Cache updates:** after changing files, bump `CACHE` in `sw.js` (e.g. `padel-center-v73`), and add new files to its list, so installed copies refresh.
+- **Cache updates:** after changing files, bump `CACHE` in `sw.js` (e.g. `padel-center-v77`), and add new files to its list, so installed copies refresh.
 - **Analytics:** `index.html` includes a Google Analytics tag. Remove the `gtag` block in `<head>` or replace the ID with your own.
 
 ## Browser support

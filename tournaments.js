@@ -34,13 +34,15 @@ window.TournamentsPage = (() => {
         list.forEach(t => { const m = String(t.date || '').slice(0, 7); if (!months.length || months[months.length - 1].m !== m) months.push({ m, rows: [] }); months[months.length - 1].rows.push(t); });
         const seg = `<div class="seg only-wide" role="group" aria-label="Show">${[['all', 'All', all.length], ['open', 'In progress', open.length], ['done', 'Finished', done.length]].map(([k, l, n]) => `<button type="button" aria-pressed="${filter === k}" data-filter="${k}">${l} ${n}</button>`).join('')}</div>`;
         const loading = K.loading();
-        K.draw(root, `<div class="hrow sb g16 wrap"><h1 class="h1" style="margin:0">Tournaments</h1><a class="btn sec only-wide" href="#/record">${icon('history')}<span>Add a past result</span></a></div>
+        K.draw(root, `<div class="hrow sb g16 wrap"><h1 class="h1" style="margin:0">Tournaments</h1><div class="hrow g14 only-wide"><a class="btn sec" href="#/record">${icon('history')}<span>Add a past result</span></a><a class="btn sec" href="#/invite">${icon('users')}<span>Invite players</span></a></div></div>
+            ${Games.cards()}
             ${first && filter !== 'done' ? pinned(first) : ''}
             ${all.length ? '' : loading ? `<div style="margin-top:28px">${K.placeholders(6)}</div>` : `<div class="empty" style="margin-top:28px"><b>No tournaments yet</b>Start one, or add the result of one you played without the app.<div class="hrow g12 wrap" style="justify-content:center"><a class="btn pri sm" href="#/new">New tournament</a><a class="btn sec sm" href="#/record">Add a past result</a></div></div>`}
             ${all.length && !list.length && filter !== 'all' ? `<div class="hrow sb" style="margin:34px 0 18px"><h2></h2>${seg}</div><div class="empty">${filter === 'open' ? '<b>Nothing is running</b>Every tournament is finished.' : '<b>Nothing is finished yet</b>'}</div>` : ''}
             ${months.map((g, i) => `<div class="hrow sb list-head" style="margin:${i ? '36px 0 20px' : '34px 0 18px'}"><h2>${K.month(g.m)}</h2>${i ? '' : seg}</div><div class="col g14 list">${g.rows.map(row).join('')}</div>`).join('')}
             ${view.length > shown ? '<button type="button" class="btn sec" style="margin:28px auto 0" data-more>Show older tournaments</button>' : ''}
-            ${all.length ? `<a class="btn sec only-phone" style="margin-top:28px" href="#/record">${icon('history')}<span>Add a past result</span></a>` : ''}`);
+            <a class="btn sec only-phone" style="margin-top:28px" href="#/invite">${icon('users')}<span>Invite players</span></a>
+            ${all.length ? `<a class="btn sec only-phone" style="margin-top:14px" href="#/record">${icon('history')}<span>Add a past result</span></a>` : ''}`);
     }
     root.addEventListener('click', e => {
         const b = e.target.closest('button');

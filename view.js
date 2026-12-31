@@ -32,10 +32,10 @@
         const order = rankStandings(K.people(t), t.format), at = Rating.places(order, t.format), any = order.some(p => matchesPlayed(p)), title = K.title(t), live = !t.isFinished && (t.roundActiveMatches || []).length > 0;
         const lead = K.leaders(t).map(K.pair), won = lead.length ? `${K.list(lead)} ${t.isFinished ? (lead.length > 1 ? 'share first place' : 'wins') : lead.length > 1 ? 'share the lead' : 'leads'}.` : '';
         document.title = `${title} · PadelCenter`;
-        const head = `<div class="res-head"><div style="min-width:0"><h1 class="h1${title.length > 14 ? ' long' : ''}">${esc(title)}</h1><p class="lead">${t.isFinished ? '' : `Round ${t.currentRound || 1}. `}${esc(won) || 'Nobody has played yet.'}</p></div>${t.isFinished ? '' : '<span class="chip2 todo live-chip">Live</span>'}</div>`;
+        const head = `<div class="res-head"><div style="min-width:0"><h1 class="h1${title.length > 14 ? ' long' : ''}">${esc(title)}</h1><p class="lead">${K.planned(t) ? `On ${K.day(t.date)}. The matches are ready, round by round.` : `${t.isFinished ? '' : `Round ${t.currentRound || 1}. `}${esc(won) || 'Nobody has played yet.'}`}</p></div>${t.isFinished || K.planned(t) ? '' : '<span class="chip2 todo live-chip">Live</span>'}</div>`;
         const table = Board.table(t, order, at);
         if (tv) root.innerHTML = `${head}<div class="res">${`<div>${live ? now(t, true) : any ? Board.podium(order, at, t) : ''}</div>`}<div class="res-table">${table}</div></div>`;
-        else root.innerHTML = `${head}${live ? `<h2 style="margin:26px 0 14px">On court now</h2>${now(t)}` : ''}
+        else root.innerHTML = `${head}${live ? `<h2 style="margin:26px 0 14px">${K.planned(t) ? 'Round 1' : 'On court now'}</h2>${now(t)}` : ''}
             <div class="res"${full ? ' style="grid-template-columns:minmax(0,1fr)"' : ''}><div class="col" style="gap:30px${full ? ';max-width:620px' : ''}">${any ? Board.podium(order, at, t) : ''}${full ? '' : who ? mine(t) : Board.rounds(t, { round })}</div>
             <div class="res-table">${full ? Board.wide(t, order, at) : table}<div class="hrow sb" style="margin-top:20px"><div class="legend">${full ? '' : '<span><i class="w"></i>Won</span><span><i class="t"></i>Tied</span><span><i class="l"></i>Lost</span>'}</div><button type="button" class="link" data-full>${full ? 'Show fewer columns' : 'Show every column'}</button></div></div></div>`;
         root.querySelectorAll('.under').forEach(u => { u.hidden = tv || !matchMedia('(max-width: 759px)').matches; });

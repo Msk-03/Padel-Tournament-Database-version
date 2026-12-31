@@ -16,7 +16,8 @@ window.HomePage = (() => {
     // The tournament to carry on with: the open one, else the latest unfinished one.
     function current() {
         const list = getSavedTournaments().filter(t => !t.isFinished && !t.recorded);
-        return list.find(t => t.id === tournamentId) || list.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0] || null;
+        const now = list.filter(t => !K.planned(t));   // one that is on goes before one made for another day
+        return now.find(t => t.id === tournamentId) || (now.length ? now : list).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0] || null;
     }
     const names = (a, b) => K.list([a, b].filter(Boolean).map(K.pair));
 
@@ -45,6 +46,11 @@ window.HomePage = (() => {
         if (t) {
             const done = K.rounds(t), round = t.currentRound || done + 1, name = K.isAuto(t) ? `Your ${K.format(t.format).short} from ${K.dayShort(t.date)}` : t.name;
             const played = done ? `with ${K.plural(done, 'round')} already played` : 'and nobody has played yet';
+            if (K.planned(t)) return {
+                title: 'The matches<br>are ready', lead: `${esc(K.isAuto(t) ? `Your ${K.format(t.format).short}` : t.name)} is on ${K.dayShort(t.date)}, with ${K.size(t)} on ${K.plural(t.totalCourts || 1, 'court')}.`,
+                phone: `${K.dayShort(t.date)}, ${K.size(t)}, ${K.plural(t.totalCourts || 1, 'court')}`,
+                go: canRun ? `<button type="button" class="btn pri lg" data-continue="${esc(t.id)}">${icon('play')}<span>Open the tournament</span></button>` : `<a class="btn pri lg" href="#/results/${encodeURIComponent(t.id)}"><span>See the matches</span></a>`, second: ''
+            };
             return {
                 title: `Round ${round} is<br>${canRun ? 'ready to play' : 'being played'}`,
                 lead: canRun ? `${esc(name)} is waiting, ${played}.` : `${esc(K.title(t))}, ${done ? `${K.plural(done, 'round')} done` : 'just started'}. Scores appear on Watch as they come in.`,
@@ -55,12 +61,14 @@ window.HomePage = (() => {
             };
         }
         const last = getSavedTournaments().filter(x => x.isFinished).sort(byDate)[0], won = last ? K.leaders(last) : [];
+        // Organisers can also start by asking who is coming.
+        const invite = CloudSync.canWrite() ? `<a class="btn sec lg" href="#/invite">${icon('users')}<span>Invite players</span></a>` : '';
         return last ? {
             title: 'Who’s up for<br>a game?', lead: won.length ? `${esc(K.list(won.map(K.pair)))} won ${esc(K.isAuto(last) ? `the last ${K.format(last.format).short}` : last.name)} ${esc(K.when(last.date))}.` : 'No tournament is running right now.', phone: '',
-            go: `<a class="btn pri lg" href="#/new">${icon('plus')}<span>New tournament</span></a>`, second: `<a class="btn sec lg" href="#/results/${encodeURIComponent(last.id)}"><span>Last results</span></a>`
+            go: `<a class="btn pri lg" href="#/new">${icon('plus')}<span>New tournament</span></a>`, second: invite || `<a class="btn sec lg" href="#/results/${encodeURIComponent(last.id)}"><span>Last results</span></a>`
         } : {
             title: 'Set up your<br>first round', lead: 'Pick a format, tap who is here, and the app makes the matches and keeps the score.', phone: '',
-            go: `<a class="btn pri lg" href="#/new">${icon('plus')}<span>New tournament</span></a>`, second: `<a class="btn sec lg" href="#/record"><span>Add a past result</span></a>`
+            go: `<a class="btn pri lg" href="#/new">${icon('plus')}<span>New tournament</span></a>`, second: invite || `<a class="btn sec lg" href="#/record"><span>Add a past result</span></a>`
         };
     }
     const byDate = (a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
@@ -76,6 +84,7 @@ window.HomePage = (() => {
                 <p class="lead"><span class="${h.phone ? 'only-wide' : ''}">${h.lead}</span>${h.phone ? `<span class="only-phone">${esc(h.phone)}</span>` : ''}</p>
                 <div class="hero-go">${h.go}${h.second}</div>`}</div>
                 ${hero(matches, t ? t.totalCourts : 3)}</div></div>
+            ${Games.cards()}
             <div class="home-lists">
                 <div><div class="sh"><h2><span class="only-wide">Recent tournaments</span><span class="only-phone">Recent</span></h2>${all.length ? `<a class="link" href="#/tournaments">See all ${all.length}</a>` : ''}</div>
                     ${done.length ? `<div class="col g14 list">${done.map(row).join('')}</div>` : loading ? K.placeholders(3) : `<div class="empty"><b>No finished tournaments yet</b>They appear here with the winner as soon as you finish one.</div>`}</div>

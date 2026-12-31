@@ -344,7 +344,7 @@
         tournamentName = cleanText(cfg.name || '').trim() || formatTitleName(format);
         isTournamentFinished = false;
 
-        tournamentId = "tourney_" + Date.now();
+        tournamentId = cfg.id || "tourney_" + Date.now();
         opBuffer = [];
         participants = names.map((name, idx) => ({ 
             id: idx,
@@ -1554,6 +1554,7 @@
         showEngine(t);
     }
     window.mergeTournament = mergeTournament;
+    window.startTournament = startTournament;   // the server draws tournaments with it too (api/_lib/engine.js)
     window.reloadOpenTournament = reloadOpenTournament;
 
     // Finished tournaments can be reopened: the champion is cleared and play continues with the

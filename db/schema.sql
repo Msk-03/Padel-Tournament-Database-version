@@ -96,6 +96,42 @@ CREATE TABLE IF NOT EXISTS player_profiles (
   PRIMARY KEY (kind, name_key)
 );
 
+-- v2.4: sign-up lists
+CREATE TABLE IF NOT EXISTS games (
+  id            TEXT PRIMARY KEY,
+  tournament_id TEXT        NOT NULL,
+  name          TEXT        NOT NULL,
+  format        TEXT        NOT NULL,
+  points        INT         NOT NULL,
+  courts        INT         NOT NULL,
+  places        INT         NOT NULL,
+  date          DATE        NOT NULL,
+  starts_at     TIMESTAMPTZ NOT NULL,
+  closes_at     TIMESTAMPTZ NOT NULL,
+  tz            TEXT        NOT NULL,
+  place         TEXT        NOT NULL DEFAULT '',
+  status        TEXT        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'drawn', 'cancelled')),
+  drawing       TIMESTAMPTZ,
+  created_by    TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS game_players (
+  game_id   TEXT        NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  name_key  TEXT        NOT NULL,
+  name      TEXT        NOT NULL,
+  seat      BIGSERIAL,
+  device    TEXT,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (game_id, name_key)
+);
+
+CREATE TABLE IF NOT EXISTS devices (
+  device  TEXT PRIMARY KEY,
+  name    TEXT        NOT NULL,
+  used_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE OR REPLACE VIEW player_career_stats AS
   SELECT p.id,
          p.kind,

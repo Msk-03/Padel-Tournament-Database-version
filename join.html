@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Are you in? · PadelCenter</title>
+  <meta property="og:title" content="Are you in?" />
+  <meta property="og:description" content="Tap to put your name on the list for the next padel game." />
+  <meta property="og:site_name" content="PadelCenter" />
+  <meta name="theme-color" content="#F0E3CB" />
+  <meta name="robots" content="noindex" />
+  <link rel="icon" type="image/png" sizes="192x192" href="padel_app_icon.png" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="preload" href="assets/fonts/rubik-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="assets/fonts/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin />
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('padel_theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+      document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#060A14' : '#F0E3CB';
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="shared">
+<header class="top">
+  <a class="logo" href="./"><svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><rect x="2" y="2" width="30" height="30" rx="8" fill="var(--pri)"/><path d="M11 8v18M23 8v18M11 17h12M8 8h18M8 26h18" stroke="var(--slab)" stroke-width="2.4" stroke-linecap="round"/></svg><span>PadelCenter</span></a>
+  <div class="top-end">
+    <button type="button" class="round" id="themeBtn"></button>
+  </div>
+</header>
+<main class="main" id="join-root"><p class="hint">Loading the list…</p></main>
+<script src="safe.js"></script>
+<script src="art.js"></script>
+<script src="rating.js"></script>
+<script src="kit.js"></script>
+<script src="roster.js"></script>
+<script src="join.js"></script>
+</body>
+</html>

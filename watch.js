@@ -46,7 +46,7 @@ window.WatchPage = (() => {
     }
 
     /* ---------- the scores beside it ---------- */
-    const current = () => HomePage.current();
+    const current = () => { const t = HomePage.current(); return t && !K.planned(t) ? t : null; };
     const two = (a, b) => K.list([a, b].filter(Boolean).map(K.pair));
     function scores() {
         const t = current(), id = t && encodeURIComponent(t.id);

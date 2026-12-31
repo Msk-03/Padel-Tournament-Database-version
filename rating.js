@@ -38,6 +38,8 @@ function standingsComparator(fmt) {
     };
 }
 function rankStandings(list, fmt) { return [...(list || [])].sort(standingsComparator(fmt)); }
+// On the server these files are modules, where a function is not global by itself.
+Object.assign(globalThis, { titleCaseName, matchKey, actualPts, actualLost, matchesPlayed, avgActual, winRate, actualDiff, standingsComparator, rankStandings });
 
 // Rating: a player's latest 30 matches (counted like the ranking, see takeLatest in analysis.js) from
 // finished tournaments of the last 4 months. Under 20 matches there is no rating. Team results count

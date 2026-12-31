@@ -106,7 +106,7 @@ window.SetupPage = (() => {
         return `<div class="new"><div>${steps()}
             <h1 class="h1" style="margin-bottom:26px">Who’s playing?</h1>
             <div class="hrow g16 wrap"><label class="field grow" style="flex:1 1 260px">${icon('search', 22, 2.2, 'mu')}<span class="sr-only">Find or add a player</span><input type="search" id="new-search" value="${esc(query)}" placeholder="${matchMedia('(max-width: 759px)').matches ? 'Find or add a name' : 'Find a player, or type a new name'}" autocomplete="off" autocapitalize="words" enterkeyhint="done" maxlength="60"></label>
-                ${again ? `<button type="button" class="btn sec" data-again>${icon('history')}<span>Same ${again.names.length} as ${again.when}</span></button>` : ''}</div>
+                ${again ? `<button type="button" class="btn sec quick" data-again>${icon('history')}<span>Same ${again.names.length} as ${again.when}</span></button>` : ''}<button type="button" class="btn sec quick" data-invite>${icon('users')}<span>Let players sign up</span></button></div>
             ${t && s.pairs.length ? `<h3>Pairs</h3><div class="chips">${s.pairs.map(p => `<button type="button" class="k chip two on" aria-pressed="true" data-unpair="${esc(p)}"><span class="av" style="width:40px;height:40px">${icon('check', 22, 3.4)}</span><b>${esc(K.pair(p))}</b></button>`).join('')}</div>` : ''}
             ${earlier.length ? `<h3>Pairs from before</h3><div class="chips">${earlier.map(p => `<button type="button" class="k chip two" data-pair="${esc(p)}"${full ? ' disabled' : ''}>${K.av(p, 40, 'team')}<b>${esc(K.pair(p))}</b></button>`).join('')}</div>` : ''}
             <h3>${t ? (s.half ? `Now tap ${esc(s.half)}’s partner` : 'Tap two partners, one after the other') : 'Tap everyone who’s here'}</h3>
@@ -217,6 +217,7 @@ window.SetupPage = (() => {
         if (d.player) { tap(d.player); return render(); }
         if (d.unpair) { s.pairs = s.pairs.filter(p => p !== d.unpair); s.courts = null; return render(); }
         if (d.pair) { s.pairs.push(d.pair); s.courts = null; query = ''; return render(); }
+        if ('invite' in d) { Games.fresh(s.format); return App.go('#/invite'); }
         if ('new' in d) return document.getElementById('new-search').focus();
         if ('add' in d) return addTyped(false);
         if ('addpair' in d) return addTyped(true);
