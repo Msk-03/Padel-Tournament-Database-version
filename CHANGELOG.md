@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.1 – 2026-12-31
+
+- Player page, "Compare two months": the change in matches won is a percentage again (+7%), and always the difference of the two percentages shown.
+
 ## 2.4.0 – 2026-12-31
 
 **Players sign up with a link**

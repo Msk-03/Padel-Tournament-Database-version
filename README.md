@@ -276,7 +276,7 @@ vercel.json             Vercel settings (no-cache for the service worker)
 
 - **Icons:** replace `padel_app_icon.png` (192×192) and `padel_app_icon_512.png` (512×512) with your own artwork.
 - **Colours:** edit the two sets of CSS variables at the top of `style.css`, and the same colours in `art.js` for the drawings.
-- **Cache updates:** after changing files, bump `CACHE` in `sw.js` (e.g. `padel-center-v77`), and add new files to its list, so installed copies refresh.
+- **Cache updates:** after changing files, bump `CACHE` in `sw.js` (e.g. `padel-center-v78`), and add new files to its list, so installed copies refresh.
 - **Analytics:** `index.html` includes a Google Analytics tag. Remove the `gtag` block in `<head>` or replace the ID with your own.
 
 ## Browser support
